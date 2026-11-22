@@ -54,6 +54,8 @@ void rr_component_health_render(EntityIdx entity, struct rr_game *game,
             rr_simulation_get_centipede(simulation, entity)->is_head)
         {
             length += mob->rarity * 5;
+            if (mob->boss)
+                length *= 1.8f;
             // mob rarity
             rr_renderer_translate(renderer, length, 7);
             rr_renderer_draw_rarity_name(renderer, mob->rarity, 14, -1, 1);
@@ -62,6 +64,18 @@ void rr_component_health_render(EntityIdx entity, struct rr_game *game,
             rr_renderer_translate(renderer, -2 * length, -14);
             rr_renderer_draw_mob_name(renderer, mob->id, 12, 1, -1);
             rr_renderer_translate(renderer, length, 7);
+            if (mob->boss)
+            {
+                // the boss tag, above the name
+                rr_renderer_set_fill(renderer, 0xffff5a4a);
+                rr_renderer_set_stroke(renderer, 0xff000000);
+                rr_renderer_set_line_width(renderer, 3);
+                rr_renderer_set_text_size(renderer, 18);
+                rr_renderer_set_text_align(renderer, 1);
+                rr_renderer_set_text_baseline(renderer, 0);
+                rr_renderer_stroke_text(renderer, "BOSS", 0, -26);
+                rr_renderer_fill_text(renderer, "BOSS", 0, -26);
+            }
         }
     }
     else if (rr_simulation_has_flower(simulation, entity) &&

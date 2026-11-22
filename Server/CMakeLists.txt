@@ -26,6 +26,7 @@ set(SRCS
     MobAi/Helpers.c
     MobAi/Hybrid.c
     System/Ai.c
+    System/Boss.c
     System/Camera.c
     System/Centipede.c
     System/Checkpoints.c

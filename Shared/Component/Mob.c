@@ -39,14 +39,16 @@
 #define FOR_EACH_PUBLIC_FIELD                                                  \
     X(id, uint8)                                                               \
     X(rarity, uint8)                                                           \
-    X(player_spawned, uint8)
+    X(player_spawned, uint8)                                                   \
+    X(boss, uint8)
 
 enum
 {
-    state_flags_rarity = 0b000001,
-    state_flags_id = 0b000010,
-    state_flags_player_spawned = 0b000100,
-    state_flags_all = 0b000111
+    state_flags_rarity = 0b0000001,
+    state_flags_id = 0b0000010,
+    state_flags_player_spawned = 0b0000100,
+    state_flags_boss = 0b0001000,
+    state_flags_all = 0b0001111
 };
 
 void rr_component_mob_init(struct rr_component_mob *this,
@@ -158,10 +160,12 @@ void rr_component_mob_free(struct rr_component_mob *this,
             rr_server_client_write_account(member->client);
         }
 
-        uint8_t spawn_ids[4] = {};
-        uint8_t spawn_rarities[4] = {};
+        // a boss rolls every drop 3 times
+        uint8_t spawn_ids[12] = {};
+        uint8_t spawn_rarities[12] = {};
         uint8_t count = 0;
 
+        for (uint8_t round = 0; round < (this->boss ? 3 : 1); ++round)
         for (uint64_t i = 0; i < 4; ++i)
         {
             if (RR_MOB_DATA[this->id].loot[i].id == 0)
@@ -246,6 +250,7 @@ void rr_component_mob_write(struct rr_component_mob *this,
 RR_DEFINE_PUBLIC_FIELD(mob, uint8_t, id)
 RR_DEFINE_PUBLIC_FIELD(mob, uint8_t, rarity)
 RR_DEFINE_PUBLIC_FIELD(mob, uint8_t, player_spawned)
+RR_DEFINE_PUBLIC_FIELD(mob, uint8_t, boss)
 #endif
 
 #ifdef RR_CLIENT

@@ -1330,6 +1330,7 @@ static int handle_lws_event(struct rr_server *this, struct lws *ws,
                 uint8_t rarity = proto_bug_read_uint8(&encoder, "rarity");
                 uint8_t count = proto_bug_read_uint8(&encoder, "count");
                 uint8_t no_drop = proto_bug_read_uint8(&encoder, "no drop");
+                uint8_t boss = proto_bug_read_uint8(&encoder, "boss");
                 if (id >= rr_mob_id_max || rarity >= rr_rarity_id_max)
                     break;
 
@@ -1358,6 +1359,9 @@ static int handle_lws_event(struct rr_server *this, struct lws *ws,
                         struct rr_component_mob *mob =
                             rr_simulation_get_mob(&this->simulation, e);
                         //mob->no_drop = no_drop;
+                        // the Boss switch of the developer menu
+                        if (boss && rr_mob_can_be_boss(id))
+                            rr_simulation_make_boss(&this->simulation, e);
                         break;
                     }
                 break;

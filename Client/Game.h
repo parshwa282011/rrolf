@@ -287,6 +287,8 @@ struct rr_dev_cheats
     char summon_mob_id_text[32];
     float summon_mob_rarity;
     char summon_mob_rarity_text[16];
+    // the Boss switch: the mobs the menu summons are bosses
+    uint8_t boss;
     uint8_t invisible;
     uint8_t invulnerable;
     uint8_t no_aggro;

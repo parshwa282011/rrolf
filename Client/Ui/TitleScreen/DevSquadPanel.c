@@ -247,6 +247,7 @@ static void summon_mob_button_on_event(struct rr_ui_element *this,
             proto_bug_write_uint8(&encoder, rarity, "rarity");
             proto_bug_write_uint8(&encoder, 1, "count");
             proto_bug_write_uint8(&encoder, 1, "no drop");
+            proto_bug_write_uint8(&encoder, game->dev_cheats.boss, "boss");
             rr_websocket_send(&game->socket, encoder.current - encoder.start);
         }
         game->cursor = rr_game_cursor_pointer;
@@ -412,6 +413,17 @@ static struct rr_ui_element *kill_mobs_button_init()
     return element;
 }
 
+static struct rr_ui_element *boss_toggle_init(struct rr_game *game)
+{
+    struct rr_ui_element *element =
+        rr_ui_h_container_init(
+            rr_ui_container_init(), 0, 10,
+            rr_ui_toggle_box_init(&game->dev_cheats.boss),
+            rr_ui_text_init("Summon as BOSS", 16, 0xffff6a5a), NULL);
+    game->dev_cheats.boss = 0;
+    return element;
+}
+
 static struct rr_ui_element *invisible_toggle_init(struct rr_game *game)
 {
     struct rr_ui_element *element =
@@ -538,6 +550,7 @@ struct rr_ui_element *rr_ui_dev_tools_init(struct rr_game *game)
             snail_run_button_init(),
             NULL
         ),
+        rr_ui_set_justify(boss_toggle_init(game), -1, -1),
         rr_ui_set_justify(invisible_toggle_init(game), -1, -1),
         rr_ui_set_justify(invulnerable_toggle_init(game), -1, -1),
         rr_ui_set_justify(no_aggro_toggle_init(game), -1, -1),

@@ -21,6 +21,8 @@
 struct rr_simulation;
 
 extern void rr_system_ai_tick(struct rr_simulation *);
+// the special ability of a boss mob, after its normal behavior (System/Boss.c)
+extern void rr_boss_tick(struct rr_simulation *, EntityIdx);
 extern void rr_system_camera_tick(struct rr_simulation *);
 extern void rr_system_centipede_tick(struct rr_simulation *);
 extern void rr_system_checkpoints_tick(struct rr_simulation *);

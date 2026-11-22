@@ -323,3 +323,65 @@ EntityIdx rr_simulation_alloc_entity(struct rr_simulation *this)
 
     RR_UNREACHABLE("ran out of entity ids");
 }
+
+
+uint8_t rr_mob_can_be_boss(enum rr_mob_id id)
+{
+    switch (id)
+    {
+    case rr_mob_id_fern:
+    case rr_mob_id_tree:
+    case rr_mob_id_bush:
+    case rr_mob_id_meteor:
+    case rr_mob_id_beehive:
+    case rr_mob_id_beehive_core:
+    case rr_mob_id_ant_hole:
+    case rr_mob_id_ant_egg:
+    case rr_mob_id_snail:
+        return 0;
+    default:
+        return id < rr_mob_id_max;
+    }
+}
+
+static void rr_mob_make_boss_one(struct rr_simulation *this, EntityIdx entity)
+{
+    struct rr_component_mob *mob = rr_simulation_get_mob(this, entity);
+    if (mob->boss || !rr_simulation_has_health(this, entity))
+        return;
+    struct rr_component_physical *physical =
+        rr_simulation_get_physical(this, entity);
+    struct rr_component_health *health = rr_simulation_get_health(this, entity);
+    struct rr_component_ai *ai = rr_simulation_get_ai(this, entity);
+    rr_component_mob_set_boss(mob, 1);
+    rr_component_physical_set_radius(physical, physical->radius * 5);
+    physical->mass *= 25;
+    rr_component_health_set_max_health(health, health->max_health * 10);
+    rr_component_health_set_health(health, health->max_health);
+    health->damage *= 2;
+    ai->aggro_range *= 1.5f;
+}
+
+void rr_simulation_make_boss(struct rr_simulation *this, EntityIdx entity)
+{
+    if (!rr_simulation_has_mob(this, entity) ||
+        !rr_mob_can_be_boss(rr_simulation_get_mob(this, entity)->id))
+        return;
+    if (!rr_simulation_has_centipede(this, entity))
+    {
+        rr_mob_make_boss_one(this, entity);
+        return;
+    }
+    // the whole chain: to its head, then down to the tail
+    struct rr_component_centipede *node =
+        rr_simulation_get_centipede(this, entity);
+    while (node->parent_node != RR_NULL_ENTITY)
+        node = rr_simulation_get_centipede(this, node->parent_node);
+    for (;;)
+    {
+        rr_mob_make_boss_one(this, node->parent_id);
+        if (node->child_node == RR_NULL_ENTITY)
+            break;
+        node = rr_simulation_get_centipede(this, node->child_node);
+    }
+}

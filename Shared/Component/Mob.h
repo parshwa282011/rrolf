@@ -41,6 +41,9 @@ struct rr_component_mob
     RR_CLIENT_ONLY(uint8_t counted_as_killed;)
     uint8_t player_spawned : 1;
     RR_SERVER_ONLY(uint8_t no_drop : 1;)
+    // the boss tag (Server/System/Boss.c): 10x health, 2x damage, 5x size, and an ability
+    uint8_t boss : 1;
+    RR_SERVER_ONLY(uint16_t boss_ticks;)
 };
 
 void rr_component_mob_init(struct rr_component_mob *, struct rr_simulation *);
@@ -55,3 +58,4 @@ RR_CLIENT_ONLY(void rr_component_mob_read(struct rr_component_mob *,
 RR_DECLARE_PUBLIC_FIELD(mob, uint8_t, id)
 RR_DECLARE_PUBLIC_FIELD(mob, uint8_t, rarity)
 RR_DECLARE_PUBLIC_FIELD(mob, uint8_t, player_spawned)
+RR_DECLARE_PUBLIC_FIELD(mob, uint8_t, boss)

@@ -145,6 +145,9 @@ static void system_for_each(EntityIdx entity, void *simulation)
         tick_ai_default(entity, this, RR_PLAYER_SPEED);
         break;
     }
+    // a boss has an ability on top of what its kind does
+    if (mob->boss)
+        rr_boss_tick(this, entity);
     --ai->ticks_until_next_action;
 }
 

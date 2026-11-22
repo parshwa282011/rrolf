@@ -26,3 +26,9 @@ EntityIdx rr_simulation_alloc_mob(struct rr_simulation *, EntityIdx, float,
                                   enum rr_simulation_team_id);
 EntityIdx rr_simulation_alloc_player(struct rr_simulation *, EntityIdx,
                                      EntityIdx);
+
+// The boss tag (the developer menu): which mobs can be one, and making a mob one: 10x the
+// health, 2x the damage, 5x the size, and the ability of its kind (Server/System/Boss.c).
+// A centipede becomes a boss from head to tail.
+uint8_t rr_mob_can_be_boss(enum rr_mob_id);
+void rr_simulation_make_boss(struct rr_simulation *, EntityIdx);
