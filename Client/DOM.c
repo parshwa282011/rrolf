@@ -287,7 +287,21 @@ void rr_dom_set_cursor(uint8_t cursor)
 
 void rr_dom_get_socket_url(uint16_t port, char const *suffix, char *out)
 {
-#ifdef PDEV
+#if defined(RR_TEST_SITE)
+    // a test site: the game servers are reached through the page's own address, the
+    // web server passes /rrolf-ws/<port>/ on to them (scripts/common/edge.js). One
+    // port to open, and the same on localhost, a server or a GitHub codespace
+    EM_ASM({
+        HEAPU8[$0] = 0;
+        const url = (window.location.protocol === "https:" ? "wss://" : "ws://") +
+                    window.location.host + "/rrolf-ws/" + $1 + "/" + UTF8ToString($2);
+        const arr = new TextEncoder().encode(url);
+        if (arr.length >= 128)
+            return;
+        HEAPU8.set(arr, $0);
+        HEAPU8[$0 + arr.length] = 0;
+    }, out, port, suffix);
+#elif defined(PDEV)
     EM_ASM({
         HEAPU8[$0] = 0;
         if (!window["rrolfScript"])
