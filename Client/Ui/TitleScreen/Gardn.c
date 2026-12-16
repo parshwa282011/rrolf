@@ -25,6 +25,7 @@
 #include <Client/Game.h>
 #include <Client/InputData.h>
 #include <Client/Platform.h>
+#include <Client/Storage.h>
 #include <Client/Renderer/Renderer.h>
 #include <Client/Ui/Engine.h>
 
@@ -226,5 +227,44 @@ struct rr_ui_element *rr_ui_forked_from_button_init()
     this->on_event = forked_button_on_event;
     this->should_show = gardn_button_should_show;
     rr_ui_set_background(this, 0xff6b4fc4);
+    return this;
+}
+
+// The dev hacks switch (developer accounts only, accounts.is_dev). It is only on the main
+// menu: the setting is sent when the game connects, so a change connects again, and in
+// the game it cannot change. With it off a developer account plays like anybody else:
+// its own petals, saved as usual, no dev skin and no tools. With it on: the dev skin, the
+// dev inventory and every tool, and nothing is saved
+static char dev_hacks_label[24] = "Dev hacks: OFF";
+
+static uint8_t dev_hacks_should_show(struct rr_ui_element *this,
+                                     struct rr_game *game)
+{
+    strcpy(dev_hacks_label, game->dev_flag ? "Dev hacks: ON" : "Dev hacks: OFF");
+    rr_ui_set_background(this, game->dev_flag ? 0xff9d7bf0 : 0xff666666);
+    return game->dev_account && game->socket_ready && !game->simulation_ready;
+}
+
+static void dev_hacks_on_event(struct rr_ui_element *this, struct rr_game *game)
+{
+    struct rr_ui_labeled_button_metadata *data = this->data;
+    if (game->input_data->mouse_buttons_up_this_tick & 1 &&
+        game->pressed == this)
+    {
+        game->dev_flag = !game->dev_flag;
+        rr_game_cache_data(game);
+        rr_game_connect_socket(game);
+        return;
+    }
+    game->cursor = rr_game_cursor_pointer;
+    data->clickable = 1;
+}
+
+struct rr_ui_element *rr_ui_dev_hacks_button_init()
+{
+    struct rr_ui_element *this =
+        rr_ui_labeled_button_init(dev_hacks_label, 30, NULL);
+    this->on_event = dev_hacks_on_event;
+    this->should_show = dev_hacks_should_show;
     return this;
 }

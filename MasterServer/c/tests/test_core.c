@@ -184,6 +184,19 @@ static void test_tokens()
     ms_token_make_pl_p(p, uuid, longname, pw_hash, key, now);
     CHECK(ms_token_check_pl_p(p, uuid, longname, pw_hash, key, now, week,
                               &issued) == ms_token_ok);
+
+    // the day pass of the test sites: its own thing, never a PL-P
+    char tt[MS_TEST_TOKEN_SIZE];
+    ms_token_make_test(tt, uuid, pw_hash, key, 1000);
+    CHECK(ms_token_check_test(tt, uuid, pw_hash, key, 999) == ms_token_ok);
+    CHECK(ms_token_check_test(tt, uuid, pw_hash, key, 1000) == ms_token_expired);
+    CHECK(ms_token_check_test(tt, uuid, "another hash", key, 999) != ms_token_ok);
+    CHECK(ms_token_check_test(NULL, uuid, pw_hash, key, 999) != ms_token_ok);
+    CHECK(ms_token_check_test(t, uuid, pw_hash, key, 999) != ms_token_ok);
+    CHECK(ms_token_check_pl_p(tt, uuid, "name", pw_hash, key, 999, 3600, NULL) !=
+          ms_token_ok);
+    tt[10] = tt[10] == 'A' ? 'B' : 'A';
+    CHECK(ms_token_check_test(tt, uuid, pw_hash, key, 999) != ms_token_ok);
 }
 
 int main()

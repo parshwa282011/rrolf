@@ -28,7 +28,8 @@
 static uint8_t fullscreen_toggle_button_should_show(struct rr_ui_element *this,
                                                     struct rr_game *game)
 {
-    return game->is_mobile && !rr_platform_on_crazygames();
+    // not in the apps: they are full screen already (and a web view can not do it)
+    return game->is_mobile && !rr_platform_on_crazygames() && !rr_dom_in_app();
 }
 
 static void fullscreen_toggle_button_on_render(struct rr_ui_element *this,

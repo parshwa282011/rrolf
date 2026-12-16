@@ -19,8 +19,14 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Gardn Petal Stats</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parshwaznia Petal Stats</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- the phone apps show this page full screen: keep the text out of the notch, the colour goes to the edges -->
+<style>
+html { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); touch-action: manipulation; }
+/* iPhones zoom into a field whose text is smaller than 16px when it is tapped: on touch screens it is never smaller */
+@media (pointer: coarse) { input, select, textarea { font-size: 16px !important; } }
+</style>
 <link href="/favicon.ico" rel="icon" sizes="any">
 <link href="/logo.png" rel="icon" type="image/png">
 <link href="/apple-touch-icon.png" rel="apple-touch-icon">
@@ -175,11 +181,11 @@ header nav { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; }
     <header>
         <div class="brand">
             <img src="/logo.png" alt="">
-            <h1 class="outline">Petal Stats<small class="outline">Gardn - what is in the saves</small></h1>
+            <h1 class="outline">Petal Stats<small class="outline">Parshwaznia - what is in the saves</small></h1>
         </div>
         <nav>
-            <a class="btn" href="/gardn/leaderboard">Gardn leaderboards</a>
-            <a class="btn warn" href="/gardn/">Play Gardn</a>
+            <a class="btn" href="/gardn/leaderboard">Parshwaznia leaderboards</a>
+            <a class="btn warn" href="/gardn/">Play Parshwaznia</a>
             <button class="btn alt" id="refresh" type="button">Refresh</button>
         </nav>
     </header>

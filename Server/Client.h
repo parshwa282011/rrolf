@@ -125,6 +125,11 @@ struct rr_server_client
     uint8_t checkpoint[rr_biome_id_max];
     uint8_t received_first_packet : 1;
     uint8_t verified : 1;
+    // the account is a developer (accounts.is_dev on the master), and the player has the dev
+    // hacks switched on in the main menu: only then is `dev` set, and it is what gives the
+    // tools, the dev inventory and the dev skin. Off, the account plays as any other
+    uint8_t dev_account : 1;
+    uint8_t dev_wanted : 1;
     uint8_t dev : 1;
     uint8_t in_squad : 1;
     uint8_t pending_kick : 1;

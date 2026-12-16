@@ -58,7 +58,26 @@ extern "C"
     struct rr_renderer
     {
 #ifndef __EMSCRIPTEN__
-        // todo: skia
+        // the native build (Renderer/CoreGraphics.c). What the web build keeps in the canvas
+        // lives here: the bitmap that is drawn into, the picture of it when another renderer
+        // copies from it, the path (a canvas keeps it after fill and stroke), and the things
+        // a canvas gives back on restore()
+        void *ctx;  // CGContextRef
+        void *image;  // CGImageRef, made when needed
+        void *path;  // CGMutablePathRef, in pixels of the bitmap
+        uint8_t image_dirty;
+        float line_width;
+        float text_size;
+        uint8_t text_align;
+        uint8_t text_baseline;
+        uint8_t saved_count;
+        struct
+        {
+            float line_width;
+            float text_size;
+            uint8_t text_align;
+            uint8_t text_baseline;
+        } saved[32];
 #else
         uint32_t context_id;
 #endif
@@ -66,6 +85,12 @@ extern "C"
         float width;
         float height;
         float scale;
+        // The phone apps: the interface is drawn this much bigger than the screen asks (the world is not: its
+        // scale is scale / ui_boost), and it keeps this many pixels clear at the sides / top and bottom (the
+        // Dynamic Island, the notch, the rounded corners) while the world still fills the whole screen
+        float ui_boost;
+        float safe_x;
+        float safe_y;
 
         uint8_t matrix_moddified;
         void (*on_context_restore)(void *);

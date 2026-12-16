@@ -23,6 +23,7 @@
 #include <pthread.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <libwebsockets.h>
@@ -405,7 +406,12 @@ static int handle_lws_event(struct rr_server *this, struct lws *ws,
             return -1;
         }
         char xff[100];
-        if (lws_hdr_copy(ws, xff, 100, WSI_TOKEN_X_FORWARDED_FOR) <= 0)
+        // the player's address, as the web server or Cloudflare in front says it. A test
+        // site (test-server.sh) has nothing in front: there it is the connection's own
+        char const *test_site = getenv("TEST_SITE");
+        if (lws_hdr_copy(ws, xff, 100, WSI_TOKEN_X_FORWARDED_FOR) <= 0 &&
+            !(test_site && strcmp(test_site, "1") == 0 &&
+              lws_get_peer_simple(ws, xff, sizeof xff) != NULL))
         {
             lws_close_reason(ws, LWS_CLOSE_STATUS_GOINGAWAY,
                              (uint8_t *)"could not get xff header",
@@ -571,8 +577,11 @@ static int handle_lws_event(struct rr_server *this, struct lws *ws,
                                   "oauth2 code");
             // dev status comes from the account on the master (is_dev), not
             // from the client, and a second login of the same account is
-            // handled there too: the older session is ended, this one kept
-            proto_bug_read_varuint(&encoder, "dev_flag"); // legacy, ignored
+            // handled there too: the older session is ended, this one kept.
+            // What the client sends is only whether the player switched the dev hacks on
+            // in the main menu; it counts for a developer account and for nobody else
+            // (see rr_server_client_read_from_api)
+            client->dev_wanted = proto_bug_read_varuint(&encoder, "dev_flag") != 0;
 
 #ifdef RIVET_BUILD
             struct connected_captures *captures = malloc(sizeof *captures);
@@ -906,12 +915,19 @@ static int handle_lws_event(struct rr_server *this, struct lws *ws,
                     break;
                 }
             }
-            // remember what the player equipped and their name on the account
-            for (uint8_t slot = 0; slot < 20; ++slot)
-                client->saved_loadout[slot] = member->loadout[slot];
-            memcpy(client->saved_nickname, member->nickname, 16);
-            client->saved_nickname[16] = 0;
-            rr_server_client_write_to_api(client);
+#ifdef CTF
+            // a match has petals of its own, and nothing it does is kept: what is
+            // equipped in it is not what the account has equipped
+            if (!client->mg_backup_valid)
+#endif
+            {
+                // remember what the player equipped and their name on the account
+                for (uint8_t slot = 0; slot < 20; ++slot)
+                    client->saved_loadout[slot] = member->loadout[slot];
+                memcpy(client->saved_nickname, member->nickname, 16);
+                client->saved_nickname[16] = 0;
+                rr_server_client_write_to_api(client);
+            }
 #ifdef CTF
             // a match has no respawn button: the new petals are on the flower
             rr_ctf_apply_loadout(this, client);
@@ -2151,7 +2167,9 @@ static void server_tick(struct rr_server *this)
             proto_bug_init(&encoder, outgoing_message);
             proto_bug_write_uint8(&encoder, rr_clientbound_squad_dump,
                                   "header");
-            proto_bug_write_uint8(&encoder, client->dev, "is_dev");
+            // bit 0: the dev hacks are on (dev skin, tools), bit 1: a developer account (the main menu
+            // shows the switch)
+            proto_bug_write_uint8(&encoder, client->dev | (client->dev_account << 1), "is_dev");
             int8_t kick_vote_pos = -3;
             if (client->in_squad)
             {
@@ -2291,6 +2309,10 @@ void rr_server_run(struct rr_server *this)
         info.gid = -1;
         info.uid = -1;
         info.user = this;
+        // a master on another machine: its certificate has to be signed by ours
+        char const *api_ca = getenv("RR_API_CA");
+        if (api_ca && *api_ca)
+            info.client_ssl_ca_filepath = api_ca;
 
         this->api_client_context = lws_create_context(&info);
         if (!this->api_client_context)
@@ -2309,8 +2331,11 @@ void rr_server_run(struct rr_server *this)
         if (api_tls && atoi(api_tls))
             client_info.ssl_connection = LCCSCF_USE_SSL;
         client_info.path = "/ws";
-        client_info.host = client_info.address;
-        client_info.origin = client_info.address;
+        // the name in the master's certificate (the address may be a bare IP)
+        char const *api_name = getenv("RR_API_TLS_NAME");
+        client_info.host =
+            api_name && *api_name ? api_name : client_info.address;
+        client_info.origin = client_info.host;
         client_info.protocol = protocols[0].name;
         this->api_client = lws_client_connect_via_info(&client_info);
         if (!this->api_client)
@@ -2321,8 +2346,28 @@ void rr_server_run(struct rr_server *this)
     }
     struct timeval start;
     struct timeval end;
+    // on demand: the server stops when nobody has been on it for this long (the
+    // master starts it again when somebody asks for it)
+    char const *idle = getenv("RR_IDLE_SHUTDOWN_SECONDS");
+    int idle_seconds = idle && *idle ? atoi(idle) : 0;
+    time_t last_used = time(NULL);
     while (1)
     {
+        if (idle_seconds > 0)
+        {
+            for (uint32_t i = 0; i < RR_MAX_CLIENT_COUNT; ++i)
+                if (rr_bitset_get_bit(this->clients_in_use, i) &&
+                    !this->clients[i].disconnected)
+                    last_used = time(NULL);
+            // without the master nobody could start it again
+            if (!this->api_ws_ready)
+                last_used = time(NULL);
+            else if (time(NULL) - last_used >= idle_seconds)
+            {
+                puts("<rr_server::idle>");
+                RR_SERVER_STOP_REQUESTED = 1;
+            }
+        }
         if (RR_SERVER_STOP_REQUESTED)
         {
             // on purpose: the master must not start this server again

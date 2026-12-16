@@ -32,14 +32,14 @@ static void draw_mobile_joystick(struct rr_game *this,
     struct rr_renderer *renderer = this->renderer;
     struct rr_renderer_context_state state;
     rr_renderer_context_state_init(renderer, &state);
-    rr_renderer_translate(renderer, 200 * renderer->scale,
+    rr_renderer_translate(renderer, 200 * renderer->scale + renderer->safe_x,
                           renderer->height / 2);
     rr_renderer_scale(renderer, renderer->scale);
     rr_renderer_set_fill(renderer, 0x80000000);
     rr_renderer_begin_path(renderer);
     rr_renderer_arc(renderer, 0, 0, 100);
     rr_renderer_fill(renderer);
-    float cx = 200 * renderer->scale;
+    float cx = 200 * renderer->scale + renderer->safe_x;
     float cy = renderer->height / 2;
     if (joystick_press != 255 &&
         this->input_data->touches[joystick_press].active)
@@ -84,14 +84,14 @@ static uint8_t draw_mobile_attack_button(struct rr_game *this)
     struct rr_renderer *renderer = this->renderer;
     struct rr_renderer_context_state state;
     rr_renderer_context_state_init(renderer, &state);
-    rr_renderer_translate(renderer, renderer->width - 250 * renderer->scale,
+    rr_renderer_translate(renderer, renderer->width - 250 * renderer->scale - renderer->safe_x,
                           renderer->height / 2);
     rr_renderer_scale(renderer, renderer->scale);
     rr_renderer_set_fill(renderer, 0x80000000);
     rr_renderer_begin_path(renderer);
     rr_renderer_arc(renderer, 0, 0, 100);
     rr_renderer_fill(renderer);
-    float cx = renderer->width - 250 * renderer->scale;
+    float cx = renderer->width - 250 * renderer->scale - renderer->safe_x;
     float cy = renderer->height / 2;
     rr_renderer_context_state_free(renderer, &state);
     if (attack_press != 255 && this->input_data->touches[attack_press].active)
@@ -124,14 +124,14 @@ static uint8_t draw_mobile_defend_button(struct rr_game *this)
     struct rr_renderer *renderer = this->renderer;
     struct rr_renderer_context_state state;
     rr_renderer_context_state_init(renderer, &state);
-    rr_renderer_translate(renderer, renderer->width - 100 * renderer->scale,
+    rr_renderer_translate(renderer, renderer->width - 100 * renderer->scale - renderer->safe_x,
                           renderer->height / 2 + 100 * renderer->scale);
     rr_renderer_scale(renderer, renderer->scale);
     rr_renderer_set_fill(renderer, 0x80000000);
     rr_renderer_begin_path(renderer);
     rr_renderer_arc(renderer, 0, 0, 50);
     rr_renderer_fill(renderer);
-    float cx = renderer->width - 100 * renderer->scale;
+    float cx = renderer->width - 100 * renderer->scale - renderer->safe_x;
     float cy = renderer->height / 2 + 100 * renderer->scale;
     rr_renderer_context_state_free(renderer, &state);
     if (defend_press != 255 && this->input_data->touches[defend_press].active)

@@ -19,6 +19,10 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
+#ifdef RR_NATIVE
+#include <Client/Native/Host.h>
+extern struct rr_host const *rr_host_table;
+#endif
 
 #include <Client/Game.h>
 #include <Shared/Binary.h>
@@ -39,6 +43,10 @@ uint32_t rr_local_storage_get_string(char *name)
             return string.length;
         },
         name, storage_buf1);
+#elif defined(RR_NATIVE)
+    if (rr_host_table != NULL && rr_host_table->storage_get != NULL)
+        return rr_host_table->storage_get(rr_host_table->user, name,
+                                          storage_buf1, sizeof storage_buf1);
 #endif
 
     return 0;
@@ -54,6 +62,9 @@ void rr_local_storage_store_string(char *name, char *contents)
             window.localStorage[string] = string2;
         },
         name, contents);
+#elif defined(RR_NATIVE)
+    if (rr_host_table != NULL && rr_host_table->storage_set != NULL)
+        rr_host_table->storage_set(rr_host_table->user, name, contents);
 #endif
 }
 
@@ -70,6 +81,10 @@ void rr_local_storage_store_bytes(char *label, void const *bytes, uint64_t size)
             window.localStorage[string] = bytes;
         },
         label, storage_buf1, new_size);
+#elif defined(RR_NATIVE)
+    (void)new_size;
+    if (rr_host_table != NULL && rr_host_table->storage_set != NULL)
+        rr_host_table->storage_set(rr_host_table->user, label, storage_buf1);
 #endif
 }
 
@@ -87,6 +102,16 @@ uint32_t rr_local_storage_get_bytes(char *label, void *bytes)
         },
         label, storage_buf1);
     return rr_base_64_decode(bytes, storage_buf1);
+#elif defined(RR_NATIVE)
+    if (rr_host_table != NULL && rr_host_table->storage_get != NULL)
+    {
+        uint32_t len = rr_host_table->storage_get(
+            rr_host_table->user, label, storage_buf1, sizeof storage_buf1 - 1);
+        if (len == 0)
+            return 0;
+        storage_buf1[len] = 0;
+        return rr_base_64_decode(bytes, storage_buf1);
+    }
 #endif
     return 0;
 }

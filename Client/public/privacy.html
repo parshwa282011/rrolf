@@ -20,7 +20,13 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 <head>
 <meta charset="utf-8">
 <title>Parteria: Privacy Policy</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- the phone apps show this page full screen: keep the text out of the notch, the colour goes to the edges -->
+<style>
+html { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); touch-action: manipulation; }
+/* iPhones zoom into a field whose text is smaller than 16px when it is tapped: on touch screens it is never smaller */
+@media (pointer: coarse) { input, select, textarea { font-size: 16px !important; } }
+</style>
 <meta name="description" content="Privacy Policy of Parteria, the game at game.parshwa.blog.">
 <link href="/favicon.ico" rel="icon" sizes="any">
 <link href="/logo.png" rel="icon" type="image/png">
@@ -80,7 +86,7 @@ footer a { margin: 0 8px; }
 <li><strong>Amazon Web Services (Amazon SES)</strong> delivers the emails we send: it receives your email address and the text of the message.</li>
 <li><strong>Discord, Google and Apple</strong> handle your sign in if you choose them (see their own privacy policies), and Discord delivers the direct message if you ask for a code there.</li>
 </ul>
-<p>The game servers run on our own computers. We do not share your information with anyone else, except when the law requires it or to protect the service and its players from abuse.</p>
+<p>The game servers run on a rented cloud server (Oracle Cloud, in the United States) behind Cloudflare, which also carries the website traffic. We do not share your information with anyone else, except when the law requires it or to protect the service and its players from abuse.</p>
 
 <h2>How long we keep it</h2>
 <p>We keep your account and game data while your account exists. Backups of the database are kept for a limited time and are replaced as new ones are made. Inactive accounts may be removed.</p>

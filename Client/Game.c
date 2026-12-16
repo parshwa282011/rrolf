@@ -22,7 +22,7 @@
 #include <string.h>
 #include <sys/time.h>
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(RR_NATIVE)
 #include <libwebsockets.h>
 #endif
 
@@ -359,6 +359,12 @@ static uint8_t socket_ready(struct rr_ui_element *this, struct rr_game *game)
     return game->socket_ready;
 }
 
+static void servers_on_text(struct rr_ui_element *this, struct rr_game *game)
+{
+    struct rr_ui_dynamic_text_metadata *data = this->data;
+    data->text = game->servers_on;
+}
+
 static uint8_t socket_pending_or_ready(struct rr_ui_element *this,
                                        struct rr_game *game)
 {
@@ -493,6 +499,7 @@ void rr_game_init(struct rr_game *this)
                     rr_ui_leaderboard_page_button_init(),
                     rr_ui_stats_page_button_init(),
                     rr_ui_forked_from_button_init(),
+                    rr_ui_dev_hacks_button_init(),
                     rr_ui_changelog_button_init(),
                     rr_ui_gardn_toggle_button_init(),
                     // the Github and Discord buttons are off for now
@@ -592,6 +599,11 @@ void rr_game_init(struct rr_game *this)
                                             rr_ui_text_init("Squad is full", 24, 0xffff2222),
                                             rr_ui_text_init("Kicked from squad", 24, 0xffff2222),
                                             rr_ui_text_init("Kicked for AFK", 24, 0xffff2222),
+                                            rr_ui_v_container_init(rr_ui_container_init(), 0, 5,
+                                                rr_ui_text_init("Too many servers on right now", 20, 0xffff2222),
+                                                rr_ui_dynamic_text_init(16, 0xffffffff, servers_on_text),
+                                                NULL
+                                            ),
                                             NULL
                                         ),
                                         rr_ui_flex_container_init(
@@ -1171,7 +1183,12 @@ void rr_game_websocket_on_event_function(enum rr_websocket_event_type type,
         }
         case rr_clientbound_squad_dump:
         {
-            this->is_dev = proto_bug_read_uint8(&encoder, "is_dev");
+            {
+                // bit 0: the dev hacks are on, bit 1: a developer account
+                uint8_t dev_bits = proto_bug_read_uint8(&encoder, "is_dev");
+                this->is_dev = dev_bits & 1;
+                this->dev_account = dev_bits >> 1 & 1;
+            }
             this->kick_vote_pos = proto_bug_read_uint8(&encoder, "kick vote");
             for (uint32_t s = 0; s < RR_SQUAD_COUNT; ++s)
             {
@@ -1763,7 +1780,8 @@ void rr_game_tick(struct rr_game *this, float delta)
             rr_renderer_translate(this->renderer, this->renderer->width / 2,
                                   this->renderer->height / 2);
             rr_renderer_scale(this->renderer, player_info->lerp_camera_fov *
-                                                  this->renderer->scale);
+                                                  this->renderer->scale /
+                                                  this->renderer->ui_boost);
             rr_renderer_translate(this->renderer, -player_info->lerp_camera_x,
                                   -player_info->lerp_camera_y);
 
@@ -1830,9 +1848,9 @@ void rr_game_tick(struct rr_game *this, float delta)
         rr_renderer_context_state_init(this->renderer, &state1);
         rr_renderer_translate(this->renderer, this->renderer->width / 2,
                               this->renderer->height / 2);
-        rr_renderer_scale(this->renderer, 1 * this->renderer->scale);
+        rr_renderer_scale(this->renderer, 1 * this->renderer->scale / this->renderer->ui_boost);
         rr_renderer_translate(this->renderer, -0, -0);
-        double scale = 1 * this->renderer->scale;
+        double scale = 1 * this->renderer->scale / this->renderer->ui_boost;
         double leftX = 0 - this->renderer->width / (2 * scale);
         double rightX = 0 + this->renderer->width / (2 * scale);
         double topY = 0 - this->renderer->height / (2 * scale);
@@ -1976,7 +1994,7 @@ void rr_game_tick(struct rr_game *this, float delta)
     rr_tutorial_tick(this, delta);
     rr_game_crafting_tick(this, delta);
     rr_game_autocraft_tick(this, delta);
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(RR_NATIVE)
     lws_service(this->socket.socket_context, -1);
 #endif
     if (this->socket_ready)
@@ -2130,6 +2148,88 @@ void rr_game_tick(struct rr_game *this, float delta)
     this->input_data->prev_mouse_y = this->input_data->mouse_y;
 }
 
+static void open_game_socket(struct rr_game *this)
+{
+    struct rr_biome_server const *server =
+        &RR_BIOME_SERVERS[this->selected_biome];
+    if (server->ws_path == NULL)
+        return;
+    char url[128];
+    rr_dom_get_socket_url(server->port, server->ws_path, url);
+    rr_websocket_connect_to(&this->socket, url);
+}
+
+#if defined(__EMSCRIPTEN__) && !defined(RIVET_BUILD)
+// The master is asked for the server first: it starts it when it is not running, and
+// only so many run at once. `seq` drops the answer to a question that was replaced
+// (the player picked another biome meanwhile). A master without /play, or one that
+// cannot be reached, does not stop the connection from being tried
+static void ask_for_server(struct rr_game *this, char const *name)
+{
+    EM_ASM(
+        {
+            const server = UTF8ToString($1);
+            const seq = Module["playSeq"] = (Module["playSeq"] || 0) + 1;
+            // the master (RR_BASE_API_URL, the one the login uses)
+            let api = UTF8ToString($4);
+            if (api.endsWith("/"))
+                api = api.slice(0, -1);
+            let tries = 0;
+            const ask = function()
+            {
+                fetch(api + "/play?server=" + server)
+                    .then(function(r) { return r.ok ? r.json() : null; })
+                    .catch(function() { return null; })
+                    .then(function(reply)
+                {
+                    if (seq !== Module["playSeq"])
+                        return;
+                    const state = reply ? reply["state"] : "ready";
+                    if (state === "starting" && ++tries < 60)
+                    {
+                        _rr_on_play_reply($0, 0);
+                        setTimeout(ask, 1000);
+                    }
+                    else if (state === "full")
+                    {
+                        const names = {"default" : "Hell Creek", "pvp" : "PvP",
+                                       "garden" : "Garden", "mini" : "Minigames"};
+                        const text = "Use one that is on: " +
+                            reply["on"].split(",").map(function(k) {
+                                return names[k] || k;
+                            }).join(", ");
+                        const bytes = new TextEncoder().encode(text).slice(0, $3 - 1);
+                        HEAPU8.set(bytes, $2);
+                        HEAPU8[$2 + bytes.length] = 0;
+                        _rr_on_play_reply($0, 2);
+                    }
+                    else
+                        _rr_on_play_reply($0, 1);
+                });
+            };
+            ask();
+        },
+        this, name, this->servers_on, (int)sizeof this->servers_on,
+        RR_BASE_API_URL);
+}
+
+// 0: the server is starting, 1: connect, 2: too many servers are on
+void rr_on_play_reply(struct rr_game *this, uint8_t reply)
+{
+    if (reply == 0)
+        this->socket_error = 0;
+    else if (reply == 1)
+        open_game_socket(this);
+    else
+    {
+        this->socket_pending = 0;
+        this->socket_error = 7;
+        this->reconnect_wait = 5; // a place may be free by then
+        rr_websocket_queue_clear();
+    }
+}
+#endif
+
 void rr_game_connect_socket(struct rr_game *this)
 {
     rr_websocket_disconnect(&this->socket, this);
@@ -2137,6 +2237,7 @@ void rr_game_connect_socket(struct rr_game *this)
     this->simulation_ready = 0;
     this->socket_pending = 1;
     this->is_dev = 0;
+    this->dev_account = 0;
     rr_ctf_client_reset(this);
     rr_snail_client_reset(this);
     memset(&this->crafting_data, 0, sizeof this->crafting_data);
@@ -2144,19 +2245,20 @@ void rr_game_connect_socket(struct rr_game *this)
         for (uint32_t j = 0; j < RR_SQUAD_MEMBER_COUNT; ++j)
             this->other_squads[i].squad_members[j].in_use = 0;
 
-    struct rr_biome_server const *server = &RR_BIOME_SERVERS[this->selected_biome];
 #ifdef RIVET_BUILD
     rr_rivet_lobbies_find(this, NULL);
 #else
     rr_websocket_init(&this->socket);
     this->socket.user_data = this;
-    char url[128];
-    if (server->ws_path != NULL)
-        rr_dom_get_socket_url(server->port, server->ws_path, url);
-    else
-        return;
-    rr_websocket_connect_to(&this->socket, url);
-    // rr_websocket_connect_to(&this->socket, "45.79.197.197", 1234, 0);
+    // a packet queued before the connection is made starts with this
+    this->socket.quick_verification = rr_get_hash(RR_SECRET8);
+#if defined(__EMSCRIPTEN__) && !defined(RR_TEST_SITE)
+    if (RR_BIOME_SERVERS[this->selected_biome].ws_path != NULL)
+        ask_for_server(this,
+                       RR_BIOME_SERVERS[this->selected_biome].ws_path);
+#else
+    open_game_socket(this);
+#endif
 #endif
 }
 
@@ -2202,7 +2304,6 @@ void rr_game_select_biome(struct rr_game *this, uint8_t biome)
     rr_game_connect_socket(this);
     this->socket_ready = 0;
     this->simulation_ready = 0;
-    this->socket_pending = 0;
     this->socket_error = 0;
 }
 

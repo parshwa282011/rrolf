@@ -134,7 +134,7 @@ static void cl_parse(char const *buf, int size)
         cl_add(2, "Nothing to show yet.");
 }
 
-#ifdef EMSCRIPTEN
+#if defined(EMSCRIPTEN) || defined(RR_NATIVE)
 static void cl_loaded(void *arg, void *buffer, int size)
 {
     cl_parse(buffer, size);
@@ -146,6 +146,19 @@ static void cl_failed(void *arg)
     memset(cl_kind, 0, sizeof cl_kind);
     cl_add(2, "The changelog could not be loaded.");
 }
+#ifdef RR_NATIVE
+void rr_native_request_changelog(void);
+// the app has the text of /changelog.txt (or could not get it)
+void rr_changelog_native(char const *text, uint32_t length, uint8_t ok)
+{
+    if (!ok)
+    {
+        cl_failed(NULL);
+        return;
+    }
+    cl_loaded(NULL, (void *)text, (int)length);
+}
+#endif
 #endif
 
 static uint8_t changelog_should_show(struct rr_ui_element *this,
@@ -223,6 +236,8 @@ struct rr_ui_element *rr_ui_changelog_container_init(struct rr_game *game)
     cl_add(2, "Loading the changelog...");
 #ifdef EMSCRIPTEN
     emscripten_async_wget_data("/changelog.txt", NULL, cl_loaded, cl_failed);
+#elif defined(RR_NATIVE)
+    rr_native_request_changelog();
 #endif
     struct rr_ui_element *list =
         rr_ui_v_container_init(rr_ui_container_init(), 0, 6, NULL);

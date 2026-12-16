@@ -40,6 +40,18 @@ void rr_dom_create_text_element(char const *name, uint32_t text_limit)
         name, text_limit);
 }
 
+// only digits can be typed in the box
+void rr_dom_set_numeric(char const *name)
+{
+    EM_ASM({
+        const element = document.getElementById(UTF8ToString($0));
+        element.inputMode = "numeric";
+        element.addEventListener("input", function() {
+            element.value = element.value.replace(/[^0-9]/g, "");
+        });
+    }, name);
+}
+
 // hides what is typed (the text input is created as type=text)
 void rr_dom_set_password(char const *name)
 {
@@ -200,6 +212,35 @@ void rr_copy_string(char const *str)
 void rr_page_reload(uint8_t no_cache)
 {
     EM_ASM({ location.reload($0); }, no_cache);
+}
+
+uint8_t rr_dom_in_app()
+{
+    static int8_t in_app = -1;
+    if (in_app < 0)
+        in_app = EM_ASM_INT({
+            return +((/RysteriaApp/i).test(navigator.userAgent));
+        });
+    return in_app;
+}
+
+float rr_dom_safe_inset(uint8_t axis)
+{
+    // window.rysSafe is in platform.js (the same for every page that runs the game)
+    float v = (float)EM_ASM_DOUBLE(
+        {
+            try
+            {
+                const s = window["rysSafe"]();
+                return $0 ? s.y : s.x;
+            }
+            catch (e)
+            {
+                return 0;
+            }
+        },
+        axis);
+    return v < 0 ? 0 : v > 48 ? 48 : v;
 }
 
 uint8_t rr_dom_test_mobile()

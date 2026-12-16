@@ -31,7 +31,7 @@
 #include <Shared/MagicNumber.h>
 #include <Shared/Rivet.h>
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(RR_NATIVE)
 #include <glfw/GLFW3.h>
 #include <pthread.h>
 #include <sys/time.h>
@@ -62,8 +62,10 @@ static void *rr_create_game_thread(void *arg)
 
 #endif
 
+#if defined(__EMSCRIPTEN__) || defined(RR_NATIVE)
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#endif
 #include <Client/DOM.h>
 
 #define troll_skids                                                            \
@@ -444,15 +446,23 @@ void rr_renderer_main_loop(struct rr_game *this, float delta, float width,
     }
     float a = height / 1080;
     float b = width / 1920;
-    float scale = (this->renderer->scale = b < a ? a : b) * device_pixel_ratio;
+    // the apps draw the interface 30% bigger (readable and easy to hit on a phone); the world keeps its size
+    this->renderer->ui_boost = rr_dom_in_app() ? 1.3f : 1.0f;
+    float scale = (this->renderer->scale = (b < a ? a : b) * this->renderer->ui_boost) * device_pixel_ratio;
     this->renderer->width = width;
     this->renderer->height = height;
-    this->window->width = this->window->abs_width = width / this->renderer->scale;
-    this->window->height = this->window->abs_height = height / this->renderer->scale;
+    // the interface stays clear of the island / notch / corners, the world is drawn edge to edge
+    this->renderer->safe_x = rr_dom_safe_inset(0) * device_pixel_ratio;
+    this->renderer->safe_y = rr_dom_safe_inset(1) * device_pixel_ratio;
+    this->window->width = this->window->abs_width =
+        (width - 2 * this->renderer->safe_x) / this->renderer->scale;
+    this->window->height = this->window->abs_height =
+        (height - 2 * this->renderer->safe_y) / this->renderer->scale;
     rr_game_tick(this, delta);
     this->input_data->scroll_delta = 0;
 }
 
+#ifndef RR_NATIVE
 int main()
 {
     static struct rr_game game;
@@ -498,3 +508,4 @@ int main()
 
     return 0;
 }
+#endif

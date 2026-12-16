@@ -70,6 +70,17 @@ struct ms_config
     char restart_command[512];
     // how long to wait for it to come back before giving up
     uint32_t restart_wait_seconds;
+    // game servers on demand (games.c): at most this many run at once, 0 = off
+    uint32_t on_demand_max;
+    char start_command[512]; // {name} = the server's name, like restart_command
+    // the public port: TLS only, and every request needs a key (keys.h). 0 = off
+    uint16_t tls_port;
+    char tls_cert[256];
+    char tls_key[256];
+    // the key page, on 127.0.0.1 only. 0 = off
+    uint16_t admin_port;
+    char admin_passcode_hash[192];
+    char keys_file[256];
     // 1 = on start-up every account is checked against its saves and the
     // leaderboards are corrected (leaderboard.c)
     uint32_t leaderboard_verify;

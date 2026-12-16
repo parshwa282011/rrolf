@@ -355,8 +355,11 @@ int rr_server_client_read_from_api(struct rr_server_client *this,
     rr_binary_encoder_read_nt_string(encoder, this->rivet_account.name);
     rr_binary_encoder_read_nt_string(encoder, this->rivet_account.id);
     rr_binary_encoder_read_nt_string(encoder, this->rivet_account.cg_id);
-    // dev status is the is_dev flag of the account on the master
-    this->dev = rr_binary_encoder_read_uint8(encoder) != 0;
+    // dev status is the is_dev flag of the account on the master, and it only counts while the
+    // player has the dev hacks on (the switch of the main menu, sent when connecting). With the
+    // hacks off a developer account is a normal one: its own inventory, saved as usual
+    this->dev_account = rr_binary_encoder_read_uint8(encoder) != 0;
+    this->dev = this->dev_account && this->dev_wanted;
     if (this->dev)
     {
         memset(this->checkpoint, 0, sizeof this->checkpoint);

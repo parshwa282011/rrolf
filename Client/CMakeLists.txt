@@ -175,10 +175,30 @@ else()
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION TRUE)
 endif()
 
+# The native build (iOS, macOS): the same game code as a static library, with CoreGraphics for
+# the drawing and the app (Native/Host.h) for everything the browser did. -DRR_NATIVE=1
+if (RR_NATIVE)
+    list(REMOVE_ITEM SRCS DOM.c)
+    list(APPEND SRCS Native/DomNative.c Native/Core.c Renderer/CoreGraphics.c)
+    add_compile_definitions(RR_NATIVE=1)
+    if(RR_API_URL)
+        add_compile_definitions(RR_BASE_API_URL="${RR_API_URL}")
+    endif()
+    add_library(rrolf-core STATIC ${SRCS})
+    target_include_directories(rrolf-core PUBLIC ..)
+    if (RR_NATIVE_HARNESS)
+        # a program that draws frames to PNG files without a window or a network, to see the
+        # game without a phone: harness <out dir> <frames> <width> <height>
+        add_executable(rrolf-harness Native/harness.c)
+        target_link_libraries(rrolf-harness rrolf-core m "-framework CoreGraphics" "-framework CoreText" "-framework CoreFoundation" "-framework ImageIO")
+    endif()
+    return()
+endif()
+
 if (WASM_BUILD)
     set(CMAKE_C_COMPILER "emcc")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DWASM_BUILD")
-    add_link_options(--closure=1 -sINITIAL_MEMORY=33554432 -sNO_EXIT_RUNTIME=1 -sEXPORTED_FUNCTIONS=_malloc,_free,_rr_discord_oauth2_on_log_in,_rr_crazygames_on_link,_rr_rivet_lobby_on_find,_rr_renderer_main_loop,_main,_rr_key_event,_rr_mouse_event,_rr_touch_event,_rr_wheel_event,_rr_paste_event,_rr_context_event,_rr_focus_event,_rr_on_socket_event_emscripten,_rr_auth_on_response)
+    add_link_options(--closure=1 -sINITIAL_MEMORY=33554432 -sNO_EXIT_RUNTIME=1 -sEXPORTED_FUNCTIONS=_malloc,_free,_rr_discord_oauth2_on_log_in,_rr_crazygames_on_link,_rr_rivet_lobby_on_find,_rr_renderer_main_loop,_main,_rr_key_event,_rr_mouse_event,_rr_touch_event,_rr_wheel_event,_rr_paste_event,_rr_context_event,_rr_focus_event,_rr_on_socket_event_emscripten,_rr_on_play_reply,_rr_auth_on_response)
     set(SRCS ${SRCS} Renderer/Wasm.c)
 else()
     set(SRCS ${SRCS} Renderer/Native.cc)
@@ -190,6 +210,15 @@ endif()
 
 if(PDEV)
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -DPDEV")
+endif()
+
+# a test site (test-server.sh): players log in on the real site, which hands a test
+# login over to this one. TEST_LOGIN_URL is the page that does it
+if(TEST_SITE)
+    if(NOT TEST_LOGIN_URL)
+        set(TEST_LOGIN_URL "https://game.parshwa.blog/link.html")
+    endif()
+    add_compile_definitions(RR_TEST_SITE RR_TEST_LOGIN_URL="${TEST_LOGIN_URL}")
 endif()
 
 # where the master server lives (see Shared/Api.h), e.g. https://api-game.example.com/

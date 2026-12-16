@@ -10,6 +10,30 @@
 # After editing, copy the file to the machines (scripts/common/build.sh does it, so does
 # quick-deploy.sh) - no client has to be rebuilt for it, a reload shows the change.
 
+== December 16th 2026
+[all] Accounts and saves now live on their own machine, away from the games, and the games talk to it over an encrypted connection. Your account, petals and progress carry over.
+[rysteria] A server now starts when somebody wants to play on it and goes to sleep once nobody has been on it for 30 seconds. At most 2 of them run at the same time: if both are taken and you pick another one, you see "Too many servers on right now" and can join one that is already on.
+[rysteria] A server holds 16 players now.
+[gardn] The free-for-all is always on. TDM and the sandbox take turns: only one of them runs at a time, and it closes 30 seconds after the last player leaves. If you pick one while the other is being played, you see "Too many servers on right now".
+[gardn] The Boss Hornet has 25% more health, and its missiles have twice the health.
+[gardn] The Mountain now drops 3 Rocks and a Heaviest every time, a legendary Sponge 10% of the time and a mythic Sponge 3% of the time. It no longer drops a Moon or a Shell, and it can't be pushed around.
+[gardn] The Boss Spider can drop a legendary Iris, and no longer drops the rare Web.
+By: Parshwa
+
+== December 7th 2026
+[gardn] Bosses! A boss is a bigger, tougher version of a mob: 5 times the size, 25 times the health, twice the damage and 10 times the XP. Everybody in the world is told when one shows up (not where: an Observer with the boss selected in the Mob Gallery shows it on the minimap).
+[gardn] A boss leaves you alone until you hit it, and then it only goes after the players that hit it. It forgets a player that dies or runs far away.
+[gardn] In the PVE zone the Boss Rock, the Boss Hornet and the Boss Spider can show up on their own: when one of those mobs spawns there is a 0.1% chance it is a boss, never more than one at a time. After one is killed none come for 30 minutes, and if an hour goes by without one the chance is 5%. In the sandbox any mob can be a boss, and each player can have 3 bosses of their own alive at a time.
+[gardn] The Mountain is back: an epic mob, a boulder 5 times bigger that doesn't do much, as rare as the Massive Beetle in the Hard and PvP areas. It drops a Rock, a Heaviest, a legendary Sponge, a legendary Shell, a Moon and a mythic Sponge.
+[gardn] The Boss Hornet keeps its distance and fires one big missile that hits for 30, and now and then a ring of them. It lunges at you with its stinger once in a while. It always drops a rare Missile, and can drop an epic Missile, an epic Dandelion, a legendary Missile, an Antennae and an Observer.
+[gardn] The Boss Spider throws webs that land around you, stops for a moment before it lays a ring of webs around itself, and charges now and then. It turns slowly when it is fast. It can drop a rare Web, a rare Faster, an epic Triplet, a legendary Web, a legendary Fastest and a mythic Web.
+[gardn] Every Boss Hornet and Boss Spider gives at least one epic petal or better.
+[gardn] The Mob Gallery has a Bosses section with the Boss Rock, the Boss Hornet and the Boss Spider. Each shows its health, damage, XP, ability and drops once you have seen one die.
+[gardn] The epic Dandelion shoots straight ahead like the rare Missile now. The Clover is a mythic petal now, and Soldier Ants can drop it. Sandstorms can drop the legendary Fastest. The mythic Sponge soaks damage for 15 seconds, not 20.
+[gardn] Auto-delete has keys: Z turns it on and off, C opens a menu in the game to pick the petals to delete. A legendary or better petal is only deleted after you have stood on it for 5 seconds (a bar shows the time), so you can't lose one by accident. The settings now show the key next to every setting that has one.
+[gardn] The sandbox: Clear mobs clears the ant holes' diggers too, and when the sandbox gets over 4096 mobs everybody in it is sent out and everything is cleared (builds aren't saved). The other modes are never touched.
+By: Parshwa
+
 == November 12th 2026
 [gardn] New petals to try in the sandbox (developer menu): no mob drops them yet. A legendary Iris (5 health, 5 damage, 5 second reload) whose poison deals 10 damage per second for 18 seconds, 180 in total. A mythic Sponge. A legendary Fastest. An epic Dandelion. A legendary Clover.
 [gardn] The mythic Sponge has no collisions, so it can't be broken, and it soaks up unlimited damage and slowly deals it back over time. If you take it off, the damage it still holds hits you at once.

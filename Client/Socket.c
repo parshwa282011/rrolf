@@ -21,10 +21,13 @@
 #include <string.h>
 
 #include <Client/Game.h>
-#ifndef __EMSCRIPTEN__
-#include <libwebsockets.h>
-#else
+#if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
+#elif defined(RR_NATIVE)
+#include <Client/Native/Host.h>
+extern struct rr_host const *rr_host_table;
+#else
+#include <libwebsockets.h>
 #endif
 
 #include <Shared/Crypto.h>
@@ -42,6 +45,27 @@ void rr_on_socket_event_emscripten(struct rr_websocket *this,
                                    void *data, uint32_t data_size)
 {
     rr_game_websocket_on_event_function(type, data, this->user_data, data_size);
+}
+#elif defined(RR_NATIVE)
+// the app tells what the socket does (rr_native_socket_event in Native/Core.c)
+static struct rr_websocket *native_socket = NULL;
+
+void rr_websocket_native_event(uint8_t type, uint8_t const *data,
+                               uint32_t length)
+{
+    if (native_socket == NULL)
+        return;
+    if (type == rr_websocket_event_type_data)
+    {
+        if (length > sizeof incoming_data)
+            return;
+        memcpy(incoming_data, data, length);
+        rr_game_websocket_on_event_function(type, incoming_data,
+                                            native_socket->user_data, length);
+        return;
+    }
+    rr_game_websocket_on_event_function(type, NULL, native_socket->user_data,
+                                        length);
 }
 #else
 int rr_on_socket_event_lws(struct lws *wsi, enum lws_callback_reasons reason,
@@ -111,6 +135,10 @@ void rr_websocket_connect_to(struct rr_websocket *this, char const *link)
             })();
         },
         this, link, incoming_data);
+#elif defined(RR_NATIVE)
+    native_socket = this;
+    if (rr_host_table != NULL && rr_host_table->socket_open != NULL)
+        rr_host_table->socket_open(rr_host_table->user, link);
 #else
     struct lws_context_creation_info info;
     struct lws_protocols protocols[2] = {{"g", rr_on_socket_event_lws, 0, 0},
@@ -154,7 +182,9 @@ void rr_websocket_disconnect(struct rr_websocket *this, struct rr_game *game)
                 Module.socket.close();
         }
     });
-#else
+#elif defined(RR_NATIVE)
+    if (rr_host_table != NULL && rr_host_table->socket_close != NULL)
+        rr_host_table->socket_close(rr_host_table->user);
 #endif
     game->socket_ready = 0;
     game->simulation_ready = 0;
@@ -173,13 +203,24 @@ void rr_websocket_queue_send(struct rr_websocket *this, uint32_t length)
     ++at;
 }
 
+void rr_websocket_queue_clear()
+{
+    for (uint32_t i = 0; i < at; ++i)
+        free(outputs[i]);
+    at = 0;
+}
+
 void rr_websocket_send(struct rr_websocket *this, uint32_t length)
 {
     rr_encrypt(RR_OUTGOING_PACKET, length, this->serverbound_encryption_key);
     this->serverbound_encryption_key =
         rr_get_hash(rr_get_hash(this->serverbound_encryption_key));
     this->quick_verification = rr_get_hash(this->quick_verification);
-#ifndef __EMSCRIPTEN__
+#if defined(RR_NATIVE)
+    if (rr_host_table != NULL && rr_host_table->socket_send != NULL)
+        rr_host_table->socket_send(rr_host_table->user, RR_OUTGOING_PACKET,
+                                   length);
+#elif !defined(__EMSCRIPTEN__)
     lws_write(this->socket, RR_OUTGOING_PACKET, length, LWS_WRITE_BINARY);
 #else
     EM_ASM({ Module.socket.send(HEAPU8.subarray($0, $0 + $1)); },
@@ -198,7 +239,11 @@ void rr_websocket_send_all(struct rr_websocket *this)
         this->serverbound_encryption_key =
             rr_get_hash(rr_get_hash(this->serverbound_encryption_key));
         this->quick_verification = rr_get_hash(this->quick_verification);
-#ifndef __EMSCRIPTEN__
+#if defined(RR_NATIVE)
+        if (rr_host_table != NULL && rr_host_table->socket_send != NULL)
+            rr_host_table->socket_send(rr_host_table->user, outputs[i],
+                                       packet_lengths[i]);
+#elif !defined(__EMSCRIPTEN__)
         lws_write(this->socket, outputs[i], packet_lengths[i],
                   LWS_WRITE_BINARY);
 #else

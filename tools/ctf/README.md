@@ -5,13 +5,18 @@ their **real account** and see their normal loadout. Nothing a match does is sav
 needs, depends on the mode the host picks in the host panel (flag button, top left):
 
 * **Capture the flag**: below. Level 30, 5 Epic Basic and 1 Epic Azalea, craftable.
-* **Team deathmatch**: 2 to 4 squads, linked like CTF. The petals and the level of the account, fixed for the match
-  (the loadout can't be changed). No mobs. Nobody respawns: a dead player stays dead until a squad mate seeds them
+* **Team deathmatch**: 2 to 4 squads, linked like CTF. No mobs, and no walls between the areas (they are down from
+  the start, like in hide and seek). The host picks the builds with the **Build** button of the panel: **Current
+  builds** plays with the petals and the level of the account, fixed for the match (the loadout can't be changed).
+  **New build, max level** gives everybody level 140 (all 12 slots) and every petal at Ancient rarity (24 of each), and
+  a minute (`RR_TDM_BUILD_SECONDS`) to put the loadout together with the inventory (**Z**), then it is locked and the
+  fight begins. Nobody respawns: a dead player stays dead until a squad mate seeds them
   (only squad mates can: the flowers of a squad are one team). **Continue** on the death screen only works when the
   whole team is dead; **Forfeit** leaves at once. The last team with someone alive wins.
-* **Hide and seek**: the host's squad (up to 5) seeks, everybody else on the server hides. The seekers have 7 slots
-  (five Ancient Stingers, a Legendary Feather, a Legendary Third Eye) and wait 5 minutes while the hiders hide; then they
-  get 10 minutes to find everyone. A hider has a Bubble that comes back every 60 s and nothing else. A hider who is
+* **Hide and seek**: the host's squad (up to 5) seeks, everybody else on the server hides. No walls between the areas.
+  The seekers are level 140 (12 slots) with an Exotic Bubble and 11 Exotic Stingers and wait 5 minutes while the
+  hiders hide; then they get 10 minutes to find everyone. A hider has an Ancient Bubble that comes back every 60 s and
+  nothing else. A hider who is
   killed (or leaves) is out and can't enter again. The seekers win when every hider is out, the hiders who are alive
   after 10 minutes win. The host's squad is the only one that has to be linked.
 

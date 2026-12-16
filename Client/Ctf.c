@@ -48,12 +48,14 @@ void rr_ctf_client_reset(struct rr_game *this)
     char codes[RR_CTF_MAX_TEAMS - 1][16];
     char pin[RR_MG_PIN_MAX + 1];
     uint8_t mode_select = this->ctf.mode_select;
+    uint8_t build_select = this->ctf.build_select;
     memcpy(codes, this->ctf.codes, sizeof codes);
     memcpy(pin, this->ctf.pin, sizeof pin);
     memset(&this->ctf, 0, sizeof this->ctf);
     memcpy(this->ctf.codes, codes, sizeof codes);
     memcpy(this->ctf.pin, pin, sizeof pin);
     this->ctf.mode_select = mode_select;
+    this->ctf.build_select = build_select;
     this->ctf.can_leave = 1;
     this->ctf.my_team = RR_CTF_NONE;
     this->ctf.winner = RR_CTF_NONE;
@@ -314,6 +316,7 @@ void rr_ctf_client_send_create(struct rr_game *this)
                                    "ctf code");
     proto_bug_write_uint8(&encoder, this->ctf.mode_select, "mg mode");
     proto_bug_write_string(&encoder, this->ctf.pin, RR_MG_PIN_MAX + 1, "mg pin");
+    proto_bug_write_uint8(&encoder, this->ctf.build_select, "mg build");
     rr_websocket_send(&this->socket, encoder.current - encoder.start);
 }
 

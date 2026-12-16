@@ -220,7 +220,7 @@ static int base64url_decode(uint8_t *out, size_t size, char const *in,
 
 // the client secret of Apple is a JWT signed (ES256) with the key of the .p8
 // file; it lives five minutes
-static int apple_client_secret(char *out, size_t size)
+static int apple_client_secret_for(char const *client_id, char *out, size_t size)
 {
     FILE *f = fopen(MS_CONFIG.apple_private_key_file, "r");
     if (f == NULL)
@@ -243,7 +243,7 @@ static int apple_client_secret(char *out, size_t size)
     cJSON_AddNumberToObject(claims, "iat", (double)time(NULL));
     cJSON_AddNumberToObject(claims, "exp", (double)time(NULL) + 300);
     cJSON_AddStringToObject(claims, "aud", "https://appleid.apple.com");
-    cJSON_AddStringToObject(claims, "sub", MS_CONFIG.apple_client_id);
+    cJSON_AddStringToObject(claims, "sub", client_id);
     char *h = cJSON_PrintUnformatted(header), *c = cJSON_PrintUnformatted(claims);
     cJSON_Delete(header);
     cJSON_Delete(claims);
@@ -289,25 +289,38 @@ static int apple_client_secret(char *out, size_t size)
     return result;
 }
 
-int ms_apple_exchange_code(char const *code, struct ms_discord_user *out)
+// The code of the website's sign in is for the Services ID (client_id = APPLE_CLIENT_ID, with the
+// redirect address). The code of the iOS app's own sheet is for the app (client_id = the bundle id,
+// no redirect address); its refresh token is marked "app:" so that a deletion revokes it with the
+// same client id
+#define APPLE_APP_TOKEN_TAG "app:"
+static int apple_exchange(char const *code, int native, struct ms_discord_user *out)
 {
     if (!ms_apple_enabled())
         return -1;
+    char const *client_id = native ? MS_CONFIG.apple_app_id : MS_CONFIG.apple_client_id;
+    if (client_id[0] == 0)
+        return -1;
     char secret[1024];
-    if (apple_client_secret(secret, sizeof secret) != 0)
+    if (apple_client_secret_for(client_id, secret, sizeof secret) != 0)
         return -1;
     char e_code[512], e_redirect[512], e_id[256], e_secret[1500];
     if (ms_url_encode(e_code, sizeof e_code, code) < 0 ||
         ms_url_encode(e_redirect, sizeof e_redirect,
                       MS_CONFIG.apple_redirect_uri) < 0 ||
-        ms_url_encode(e_id, sizeof e_id, MS_CONFIG.apple_client_id) < 0 ||
+        ms_url_encode(e_id, sizeof e_id, client_id) < 0 ||
         ms_url_encode(e_secret, sizeof e_secret, secret) < 0)
         return -1;
     char form[3500];
-    snprintf(form, sizeof form,
-             "grant_type=authorization_code&code=%s&redirect_uri=%s"
-             "&client_id=%s&client_secret=%s",
-             e_code, e_redirect, e_id, e_secret);
+    if (native)
+        snprintf(form, sizeof form,
+                 "grant_type=authorization_code&code=%s&client_id=%s&client_secret=%s",
+                 e_code, e_id, e_secret);
+    else
+        snprintf(form, sizeof form,
+                 "grant_type=authorization_code&code=%s&redirect_uri=%s"
+                 "&client_id=%s&client_secret=%s",
+                 e_code, e_redirect, e_id, e_secret);
     memset(secret, 0, sizeof secret);
     memset(e_secret, 0, sizeof e_secret);
     struct curl_slist *headers = curl_slist_append(
@@ -350,14 +363,17 @@ int ms_apple_exchange_code(char const *code, struct ms_discord_user *out)
     cJSON *sub = claims ? cJSON_GetObjectItemCaseSensitive(claims, "sub") : NULL;
     cJSON *aud = claims ? cJSON_GetObjectItemCaseSensitive(claims, "aud") : NULL;
     if (!cJSON_IsString(sub) || !cJSON_IsString(aud) ||
-        strcmp(aud->valuestring, MS_CONFIG.apple_client_id) != 0)
+        strcmp(aud->valuestring, client_id) != 0)
     {
         cJSON_Delete(claims);
         return -1;
     }
     memset(out, 0, sizeof *out);
     ms_strlcpy(out->id, sub->valuestring, sizeof out->id);
-    ms_strlcpy(out->refresh, refresh, sizeof out->refresh);
+    if (native && refresh[0])
+        snprintf(out->refresh, sizeof out->refresh, "%s%s", APPLE_APP_TOKEN_TAG, refresh);
+    else
+        ms_strlcpy(out->refresh, refresh, sizeof out->refresh);
     memset(refresh, 0, sizeof refresh);
     cJSON *email = cJSON_GetObjectItemCaseSensitive(claims, "email");
     if (cJSON_IsString(email))
@@ -374,6 +390,17 @@ int ms_apple_exchange_code(char const *code, struct ms_discord_user *out)
     }
     cJSON_Delete(claims);
     return 0;
+}
+
+int ms_apple_exchange_code(char const *code, struct ms_discord_user *out)
+{
+    return apple_exchange(code, 0, out);
+}
+
+// the authorization code the iOS app's own Sign in with Apple sheet gives (see /oauth/apple/native)
+int ms_apple_exchange_native(char const *code, struct ms_discord_user *out)
+{
+    return apple_exchange(code, 1, out);
 }
 
 // ------------------------------------------------- Apple: keeping a token to revoke
@@ -438,12 +465,20 @@ int ms_apple_revoke(char const *sealed)
     if (!ms_apple_enabled() || sealed[0] == 0)
         return -1;
     char token[300], secret[1024];
-    if (apple_unseal(sealed, token, sizeof token) != 0 ||
-        apple_client_secret(secret, sizeof secret) != 0)
+    if (apple_unseal(sealed, token, sizeof token) != 0)
+        return -1;
+    // a token of the app's own sheet is revoked as the app, the others as the Services ID
+    char const *plain = token, *client_id = MS_CONFIG.apple_client_id;
+    if (strncmp(token, APPLE_APP_TOKEN_TAG, strlen(APPLE_APP_TOKEN_TAG)) == 0)
+    {
+        plain = token + strlen(APPLE_APP_TOKEN_TAG);
+        client_id = MS_CONFIG.apple_app_id;
+    }
+    if (client_id[0] == 0 || apple_client_secret_for(client_id, secret, sizeof secret) != 0)
         return -1;
     char e_token[700], e_id[256], e_secret[1500], form[3000];
-    if (ms_url_encode(e_token, sizeof e_token, token) < 0 ||
-        ms_url_encode(e_id, sizeof e_id, MS_CONFIG.apple_client_id) < 0 ||
+    if (ms_url_encode(e_token, sizeof e_token, plain) < 0 ||
+        ms_url_encode(e_id, sizeof e_id, client_id) < 0 ||
         ms_url_encode(e_secret, sizeof e_secret, secret) < 0)
         return -1;
     snprintf(form, sizeof form,

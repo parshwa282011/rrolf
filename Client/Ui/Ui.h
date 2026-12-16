@@ -226,6 +226,8 @@ extern struct rr_ui_element *rr_ui_account_toggle_button_init();
 extern struct rr_ui_element *rr_ui_discord_toggle_button_init();
 extern struct rr_ui_element *rr_ui_github_toggle_button_init();
 extern struct rr_ui_element *rr_ui_gardn_toggle_button_init();
+// the switch of the dev hacks, on the main menu of developer accounts only
+extern struct rr_ui_element *rr_ui_dev_hacks_button_init();
 extern struct rr_ui_element *rr_ui_leaderboard_page_button_init();
 extern struct rr_ui_element *rr_ui_stats_page_button_init();
 extern struct rr_ui_element *rr_ui_forked_from_button_init();

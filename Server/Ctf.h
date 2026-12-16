@@ -88,6 +88,10 @@ struct rr_ctf_event
 struct rr_ctf_match
 {
     uint8_t mode; // rr_mg_mode, chosen by the host when linking
+    // team deathmatch only, chosen by the host as well: 0 plays with the builds
+    // of the accounts, 1 is a new build: max level, every petal at the best
+    // rarity, and RR_TDM_BUILD_SECONDS to pick the loadout
+    uint8_t tdm_build;
     char pin[RR_MG_PIN_MAX + 1];
     uint8_t result_sent;
     uint8_t phase;

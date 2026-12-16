@@ -112,6 +112,10 @@ uint8_t rr_ctf_no_mobs(struct rr_server *this)
 uint8_t rr_ctf_loadout_locked(struct rr_server *this,
                               struct rr_server_client *client)
 {
+    // a new build is put together in the build time
+    if (this->ctf.mode == rr_mg_mode_tdm && this->ctf.tdm_build &&
+        this->ctf.phase == rr_ctf_phase_farm)
+        return 0;
     return this->ctf.mode != rr_mg_mode_ctf &&
            this->ctf.phase != rr_ctf_phase_lobby &&
            rr_ctf_client_team(this, client) != RR_CTF_NONE;
@@ -243,35 +247,48 @@ static void enter_match_data(struct rr_server *this,
         rr_server_client_reset_ctf_data(client);
         break;
     case rr_mg_mode_tdm:
-        break; // the petals and the level of the account
+        if (!this->ctf.tdm_build)
+            break; // the petals and the level of the account
+        // a new build: the highest level and every petal at the best rarity, enough
+        // of each to fill both rows of the loadout. The loadout starts as a
+        // row of Ancient Basics, so that nobody goes in with nothing
+        level_experience(client, RR_MG_MAX_LEVEL);
+        memset(client->inventory, 0, sizeof client->inventory);
+        memset(member->loadout, 0, sizeof member->loadout);
+        for (uint32_t id = 1; id < rr_petal_id_max; ++id)
+            client->inventory[id][rr_rarity_id_ancient] = RR_MAX_SLOT_COUNT * 2;
+        for (uint32_t i = 0; i < RR_MAX_SLOT_COUNT; ++i)
+        {
+            member->loadout[i].id = rr_petal_id_basic;
+            member->loadout[i].rarity = rr_rarity_id_ancient;
+        }
+        break;
     case rr_mg_mode_has:
         memset(client->inventory, 0, sizeof client->inventory);
         memset(member->loadout, 0, sizeof member->loadout);
         if (rr_ctf_client_team(this, client) == RR_HAS_SEEKER_TEAM)
         {
-            // 7 slots: five Ancient Stingers, a Legendary Feather and a
-            // Legendary Third Eye
-            level_experience(client, 40);
-            client->inventory[rr_petal_id_stinger][rr_rarity_id_ancient] = 5;
-            client->inventory[rr_petal_id_feather][rr_rarity_id_legendary] = 1;
-            client->inventory[rr_petal_id_third_eye][rr_rarity_id_legendary] = 1;
-            for (uint32_t i = 0; i < 5; ++i)
+            // the highest level (12 slots): an Exotic Bubble and a full build
+            // of Exotic Stingers
+            level_experience(client, RR_MG_MAX_LEVEL);
+            client->inventory[rr_petal_id_stinger][rr_rarity_id_exotic] =
+                RR_MAX_SLOT_COUNT - 1;
+            client->inventory[rr_petal_id_bubble][rr_rarity_id_exotic] = 1;
+            for (uint32_t i = 0; i < RR_MAX_SLOT_COUNT - 1; ++i)
             {
                 member->loadout[i].id = rr_petal_id_stinger;
-                member->loadout[i].rarity = rr_rarity_id_ancient;
+                member->loadout[i].rarity = rr_rarity_id_exotic;
             }
-            member->loadout[5].id = rr_petal_id_feather;
-            member->loadout[5].rarity = rr_rarity_id_legendary;
-            member->loadout[6].id = rr_petal_id_third_eye;
-            member->loadout[6].rarity = rr_rarity_id_legendary;
+            member->loadout[RR_MAX_SLOT_COUNT - 1].id = rr_petal_id_bubble;
+            member->loadout[RR_MAX_SLOT_COUNT - 1].rarity = rr_rarity_id_exotic;
         }
         else
         {
-            // a hider has nothing but a bubble
+            // a hider has nothing but an Ancient Bubble
             level_experience(client, 1);
-            client->inventory[rr_petal_id_bubble][rr_rarity_id_common] = 1;
+            client->inventory[rr_petal_id_bubble][rr_rarity_id_ancient] = 1;
             member->loadout[0].id = rr_petal_id_bubble;
-            member->loadout[0].rarity = rr_rarity_id_common;
+            member->loadout[0].rarity = rr_rarity_id_ancient;
         }
         break;
     }
@@ -342,6 +359,10 @@ static void spawn_member(struct rr_server *this,
     }
     member->playing = 1;
     enter_match_data(this, client, member);
+    // a new build is picked from the inventory the match gave: the client needs it
+    if (this->ctf.mode == rr_mg_mode_tdm && this->ctf.tdm_build &&
+        client->verified)
+        rr_server_client_write_account(client);
     client->mg_played = 1;
     validate_loadout(client, member);
     if (this->ctf.mode == rr_mg_mode_ctf)
@@ -531,6 +552,7 @@ void rr_ctf_on_create(struct rr_server *this, struct rr_server_client *client,
     uint8_t mode = proto_bug_read_uint8(encoder, "mg mode");
     char pin[RR_MG_PIN_MAX + 1] = {0};
     proto_bug_read_string(encoder, pin, RR_MG_PIN_MAX, "mg pin");
+    uint8_t build = proto_bug_read_uint8(encoder, "mg build") != 0;
     if (mode >= rr_mg_mode_count)
         mode = rr_mg_mode_ctf;
     // hide and seek: the host's squad seeks, no other codes are needed
@@ -585,6 +607,7 @@ void rr_ctf_on_create(struct rr_server *this, struct rr_server_client *client,
     }
     unlink_all(this);
     m->mode = mode;
+    m->tdm_build = mode == rr_mg_mode_tdm ? build : 0;
     memcpy(m->pin, pin, sizeof m->pin);
     m->host_squad = client->squad;
     m->team_count = n;
@@ -595,8 +618,8 @@ void rr_ctf_on_create(struct rr_server *this, struct rr_server_client *client,
         m->teams[t].quadrant = rr_ctf_team_quadrant(t);
         m->squad_team[squads[t]] = t;
     }
-    printf("[ctf] %s: %u squads linked by %s\n", mode_name(mode), n,
-           client->rivet_account.uuid);
+    printf("[ctf] %s%s: %u squads linked by %s\n", mode_name(mode),
+           m->tdm_build ? " (new build)" : "", n, client->rivet_account.uuid);
     say(client, rr_ctf_message_linked, n);
 }
 
@@ -676,7 +699,17 @@ void rr_ctf_on_start(struct rr_server *this, struct rr_server_client *client)
     for (uint32_t i = 0; i < RR_MAX_CLIENT_COUNT; ++i)
         this->clients[i].mg_played = this->clients[i].mg_out =
             this->clients[i].mg_forfeit = 0;
-    if (m->mode == rr_mg_mode_tdm)
+    // no walls between the areas in team deathmatch and hide and seek
+    if (m->mode != rr_mg_mode_ctf)
+        rr_ctf_drop_walls();
+    if (m->mode == rr_mg_mode_tdm && m->tdm_build)
+    {
+        // a new build: the time to put the loadout together, then the fight
+        m->phase = rr_ctf_phase_farm;
+        m->phase_ticks = RR_CTF_TPS * seconds_from_env("RR_TDM_BUILD_SECONDS",
+                                                       RR_TDM_BUILD_SECONDS);
+    }
+    else if (m->mode == rr_mg_mode_tdm)
     {
         // no flags, no farming: the fight starts now
         m->phase = rr_ctf_phase_war;
@@ -1068,6 +1101,13 @@ void rr_ctf_tick(struct rr_server *this)
             printf("[has] the seekers are out\n");
             FOR_EACH_MEMBER(this, RR_HAS_SEEKER_TEAM, seeker)
                 spawn_member(this, seeker);
+        }
+        else if (m->phase_ticks == 0 && m->mode == rr_mg_mode_tdm)
+        {
+            // the build time is over: the loadouts are fixed, the fight starts
+            m->phase = rr_ctf_phase_war;
+            m->phase_ticks = 0;
+            printf("[tdm] the build time is over\n");
         }
         else if (m->phase_ticks == 0)
         {

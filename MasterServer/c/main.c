@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "admin.h"
 #include "api.h"
 #include "config.h"
 #include "db.h"
@@ -33,7 +34,9 @@ int main(int argc, char **argv)
     char const *env_path = ".env";
     for (int i = 1; i < argc; ++i)
     {
-        if (strcmp(argv[i], "--env") == 0 && i + 1 < argc)
+        if (strcmp(argv[i], "--hash-passcode") == 0)
+            return sodium_init() < 0 ? 1 : ms_admin_hash_passcode();
+        else if (strcmp(argv[i], "--env") == 0 && i + 1 < argc)
             env_path = argv[++i];
         else
         {

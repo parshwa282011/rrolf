@@ -40,3 +40,6 @@ int ms_apple_authorize_url(char const *state, char *out, size_t size);
 // Apple's id_token comes straight from its token endpoint over TLS, so its
 // claims are read without checking the signature (as Apple's docs allow)
 int ms_apple_exchange_code(char const *code, struct ms_discord_user *out);
+// the same for the authorization code of the iOS app's own sheet: for the app (APPLE_APP_ID) and
+// without a redirect address
+int ms_apple_exchange_native(char const *code, struct ms_discord_user *out);

@@ -38,6 +38,21 @@
 #define MS_PL_P_SIZE 192 // buffer size for a PL-P string
 #define MS_USERNAME_MAX 64
 
+// TEST: a day's pass for the test sites, made by the website from a real login.
+// "tt1_" + base64url(expires-at[8] || HMAC over (uuid, password, token_key,
+// expires-at)). Only a "test" key may check one, and it opens nothing else: it
+// is not a PL-P, and it dies with the password or a log out everywhere.
+#define MS_TEST_TOKEN_SIZE 80
+#define MS_TEST_TOKEN_LIFETIME (24 * 3600)
+void ms_token_make_test(char out[MS_TEST_TOKEN_SIZE], char const *uuid,
+                        char const *pw_hash, uint8_t const token_key[32],
+                        int64_t expires_at);
+// ms_token_ok, ms_token_expired, else not a test token of this account
+enum ms_token_result ms_token_check_test(char const *token, char const *uuid,
+                                         char const *pw_hash,
+                                         uint8_t const token_key[32],
+                                         int64_t now);
+
 enum ms_token_result
 {
     ms_token_ok,

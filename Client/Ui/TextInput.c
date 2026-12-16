@@ -16,7 +16,9 @@
 
 #include <Client/Ui/Ui.h>
 
+#ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -69,6 +71,7 @@ static void text_input_on_render(struct rr_ui_element *this,
         if (rr_ui_mouse_over(this, game) &&
             (game->input_data->mouse_buttons_down_this_tick & 1))
         {
+#ifdef __EMSCRIPTEN__
             EM_ASM(
                 {
                     const element = document.getElementById(UTF8ToString($0));
@@ -77,6 +80,11 @@ static void text_input_on_render(struct rr_ui_element *this,
                     element.value = prompt();
                 },
                 data->name);
+#else
+            // the app's own text box takes the keyboard
+            if (strcmp(data->name, "_0x4523") != 0)
+                rr_dom_focus(data->name);
+#endif
         }
     }
     return;

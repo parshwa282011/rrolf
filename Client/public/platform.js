@@ -34,6 +34,40 @@
         linkingUntil: 0,
     };
 
+    // The iOS app (its user agent has RysteriaIOS) has no chat: Apple asks for a way to report and block
+    // players when there is chat, so it is left out there
+    if (/RysteriaIOS/.test(navigator.userAgent)) platform.disableChat = true;
+
+    // How much room the screen takes away at the sides and at the top/bottom (the Dynamic Island, the notch, the rounded
+    // corners), in CSS pixels, read by the game (rr_dom_safe_inset). The Android app tells it in window.__rysSafe, a browser
+    // or the iOS app has it in the CSS env() values
+    window.rysSafe = (function () {
+        let probe = null, cache = { x: 0, y: 0 }, last = 0;
+        function read() {
+            try {
+                if (window.__rysSafe) {
+                    const s = window.__rysSafe;
+                    return { x: Math.max(s.l || 0, s.r || 0), y: Math.max(s.t || 0, s.b || 0) };
+                }
+                if (!probe) {
+                    probe = document.createElement("div");
+                    probe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;" +
+                        "padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)";
+                    (document.body || document.documentElement).appendChild(probe);
+                }
+                const c = getComputedStyle(probe);
+                const t = parseFloat(c.paddingTop) || 0, r = parseFloat(c.paddingRight) || 0;
+                const b = parseFloat(c.paddingBottom) || 0, l = parseFloat(c.paddingLeft) || 0;
+                return { x: Math.max(l, r), y: Math.max(t, b) };
+            } catch (e) { return { x: 0, y: 0 }; }
+        }
+        return function () {
+            const now = Date.now();
+            if (now - last > 400) { cache = read(); last = now; }
+            return cache;
+        };
+    })();
+
     function loadScript(src, timeoutMs) {
         return new Promise(function (resolve, reject) {
             const script = document.createElement("script");

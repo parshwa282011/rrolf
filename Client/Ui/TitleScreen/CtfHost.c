@@ -173,6 +173,26 @@ static void mode_on_event(struct rr_ui_element *this, struct rr_game *game)
     game->cursor = rr_game_cursor_pointer;
 }
 
+// team deathmatch: play with the builds the accounts have, or with a new one (the
+// highest level and every petal at the best rarity, picked in the first minute)
+static void build_on_event(struct rr_ui_element *this, struct rr_game *game)
+{
+    struct rr_ui_labeled_button_metadata *data = this->data;
+    uint8_t const tdm = game->ctf.mode_select == rr_mg_mode_tdm;
+    data->text = !tdm ? "Build: (team deathmatch only)"
+                 : game->ctf.build_select ? "Build: New build, max level"
+                                          : "Build: Current builds";
+    data->clickable = tdm && can_host(game) &&
+                      (!game->ctf.active || game->ctf.team_count == 0 ||
+                       game->ctf.phase == rr_ctf_phase_lobby);
+    if (!data->clickable)
+        return;
+    if (game->input_data->mouse_buttons_up_this_tick & 1 &&
+        game->pressed == this)
+        game->ctf.build_select = !game->ctf.build_select;
+    game->cursor = rr_game_cursor_pointer;
+}
+
 static void button_animate(struct rr_ui_element *this, struct rr_game *game)
 {
     rr_ui_default_animate(this, game);
@@ -218,6 +238,7 @@ struct rr_ui_element *rr_ui_ctf_host_container_init(struct rr_game *game)
                         rr_ui_text_init("Minigames", 24, 0xffffffff),
                         rr_ui_text_init(hint_line, 14, 0xffbbbbbb),
                         button_init("Mode: Capture the flag", mode_on_event),
+                        button_init("Build: (team deathmatch only)", build_on_event),
                         rr_ui_text_init("Codes of the other squads (2 to 4 teams; none for hide and seek, your squad seeks):", 14, 0xffffffff),
                         code_row_init(game, 0, CODE_INPUT_0),
                         code_row_init(game, 1, CODE_INPUT_1),

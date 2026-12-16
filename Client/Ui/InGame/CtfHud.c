@@ -123,6 +123,13 @@ static void hud_on_render(struct rr_ui_element *this, struct rr_game *game)
                          ? "Wait for the hiders to hide"
                          : "Hide anywhere. One bubble, back every 60 s");
         }
+        else if (c->mode == rr_mg_mode_tdm)
+        {
+            snprintf(title, sizeof title, "Build your loadout!  fight in %s",
+                     clock);
+            snprintf(sub, sizeof sub,
+                     "Open the inventory [Z] and pick your petals. Max level, every petal at the best rarity");
+        }
         else
         {
             snprintf(title, sizeof title, "Walls drop in %s", clock);

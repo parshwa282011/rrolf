@@ -16,7 +16,9 @@
 
 #include <Client/Ui/Ui.h>
 
+#ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#endif
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -863,13 +865,7 @@ static struct rr_ui_element *picker_input_init()
 {
     struct rr_ui_element *input =
         rr_ui_text_input_init(130, 18, &picker.text[0], 17, PICKER_INPUT);
-    EM_ASM({
-        const element = document.getElementById(UTF8ToString($0));
-        element.inputMode = "numeric";
-        element.addEventListener("input", function() {
-            element.value = element.value.replace(/[^0-9]/g, "");
-        });
-    }, PICKER_INPUT);
+    rr_dom_set_numeric(PICKER_INPUT);
     return input;
 }
 

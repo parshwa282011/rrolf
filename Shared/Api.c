@@ -19,10 +19,10 @@
 #include <assert.h>
 #include <string.h>
 
-#ifndef __EMSCRIPTEN__
-#include <curl/curl.h>
-#else
+#if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
+#elif !defined(RR_NATIVE)
+#include <curl/curl.h>
 #endif
 
 #define RR_RIVET_CURL_PROLOGUE                                                 \

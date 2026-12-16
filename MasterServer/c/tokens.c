@@ -204,3 +204,47 @@ enum ms_token_result ms_token_check_pl_p(char const *token, char const *uuid,
         return ms_token_expired;
     return ms_token_ok;
 }
+
+#define TEST_PREFIX "tt1_"
+#define TEST_RAW_SIZE (8 + 32)
+
+void ms_token_make_test(char out[MS_TEST_TOKEN_SIZE], char const *uuid,
+                        char const *pw_hash, uint8_t const token_key[32],
+                        int64_t expires_at)
+{
+    uint8_t raw[TEST_RAW_SIZE], binding[32];
+    for (int i = 0; i < 8; ++i)
+        raw[i] = (uint8_t)((uint64_t)expires_at >> (8 * i));
+    password_binding(binding, pw_hash);
+    struct hmac h;
+    hmac_begin(&h, MS_CONFIG.token_secret_1);
+    hmac_add(&h, "TEST-TOKEN", 10);
+    hmac_add(&h, uuid, strlen(uuid));
+    hmac_add(&h, binding, sizeof binding);
+    hmac_add(&h, token_key, 32);
+    hmac_add(&h, raw, 8);
+    hmac_end(&h, raw + 8);
+    memcpy(out, TEST_PREFIX, 4);
+    ms_b64url_encode(out + 4, raw, sizeof raw);
+}
+
+enum ms_token_result ms_token_check_test(char const *token, char const *uuid,
+                                         char const *pw_hash,
+                                         uint8_t const token_key[32],
+                                         int64_t now)
+{
+    if (token == NULL || strlen(token) >= MS_TEST_TOKEN_SIZE ||
+        strncmp(token, TEST_PREFIX, 4) != 0)
+        return ms_token_malformed;
+    uint8_t raw[TEST_RAW_SIZE + 4];
+    if (ms_b64url_decode(raw, sizeof raw, token + 4) != TEST_RAW_SIZE)
+        return ms_token_malformed;
+    uint64_t at = 0;
+    for (int i = 0; i < 8; ++i)
+        at |= (uint64_t)raw[i] << (8 * i);
+    char expected[MS_TEST_TOKEN_SIZE];
+    ms_token_make_test(expected, uuid, pw_hash, token_key, (int64_t)at);
+    if (!ms_ct_str_equal(token, expected))
+        return ms_token_bad_tag;
+    return (int64_t)at <= now ? ms_token_expired : ms_token_ok;
+}

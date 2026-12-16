@@ -18,7 +18,9 @@
 
 #ifdef PDEV
 
+#ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -229,8 +231,7 @@ static struct rr_ui_element *pin_input_init()
 {
     struct rr_ui_element *element = rr_ui_text_input_init(
         100, 18, &pin_text[0], sizeof pin_text - 1, PIN_INPUT);
-    EM_ASM({ document.getElementById(UTF8ToString($0)).type = "password"; },
-           PIN_INPUT);
+    rr_dom_set_password(PIN_INPUT);
     return element;
 }
 

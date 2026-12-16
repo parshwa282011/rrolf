@@ -144,6 +144,9 @@ static void ctf_create(struct bot *b, char const *code)
     proto_bug_write_uint8(&e, code != NULL, "ctf count");
     if (code != NULL)
         proto_bug_write_string(&e, code, 16, "ctf code");
+    proto_bug_write_uint8(&e, 0, "mg mode");
+    proto_bug_write_string(&e, "", 25, "mg pin");
+    proto_bug_write_uint8(&e, 0, "mg build");
     finish(b, &e);
 }
 

@@ -65,6 +65,7 @@ static void update_if_transformed(struct rr_renderer *this)
 void rr_renderer_init(struct rr_renderer *this)
 {
     memset(this, 0, sizeof(*this));
+    this->ui_boost = 1;
     this->state.transform_matrix[0] = 1;
     this->state.transform_matrix[4] = 1;
     this->context_id = EM_ASM_INT({ return Module.addCtx($0); }, this);

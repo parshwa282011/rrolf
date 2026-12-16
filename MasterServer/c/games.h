@@ -35,6 +35,7 @@
 //   7   squads  count:u8 then per squad code\0 members:u8 private:u8 leader\0
 //               (sent every couple of seconds; code is "(private)" if hidden)
 //   8   shutting down on purpose (the master does not restart it)
+//   102 the host agent of a game machine: it is sent op 6 to start servers
 //   101 server id: the name the server was started with (RR_SERVER_NAME), or
 //       the rivet lobby id. The master restarts a server by this name
 // master -> game server (first byte MS_API_SUCCESS=45, then opcode):
@@ -45,6 +46,7 @@
 //   2 pos nonce:varuint  (kick that slot: denied join or session taken over)
 //   3 pos nonce ok kind message\0 uuid\0 token\0 code\0  (answer to op 5)
 //   4 server\0 name\0 message\0  (chat from a player on another server)
+//   6 name\0  (to a host agent: start this game server)
 //   5 count:u8 then per squad server\0 code\0 members:u8 private:u8 leader\0
 //     (the squads of all the other game servers)
 // counts are (id:u8, rarity:u8, count:varuint) terminated by id 0; mob gallery
@@ -62,3 +64,14 @@ size_t ms_games_session_size();
 // writes every unsaved player to the database; call with no jobs running
 void ms_games_shutdown();
 int ms_games_online_count();
+
+// Game servers on demand (ON_DEMAND_MAX). A client asks for a server by the name in its
+// address ("default", "pvp", "garden", "mini") before connecting to it. Any thread.
+enum ms_play_state
+{
+    ms_play_unknown,  // no such server
+    ms_play_ready,    // connect
+    ms_play_starting, // ask again in a moment
+    ms_play_full      // as many as allowed are running: `on` lists them, "pvp,mini"
+};
+enum ms_play_state ms_games_play(char const *key, char *on, size_t size);

@@ -30,8 +30,10 @@
 #include "api.h"
 #include "config.h"
 #include "jobs.h"
+#include "keys.h"
 #include "leaderboard.h"
 #include "proto.h"
+#include "ratelimit.h"
 #include "util.h"
 
 #define MAX_RX (64 * 1024)
@@ -70,6 +72,9 @@ struct ms_gconn
     char alias[8];
     char name[32]; // what the server calls itself (op 101), "" until it says
     int intentional; // it said it is shutting down (op 8): do not restart it
+    int is_test; // a test server (a "test" key): reads accounts, nothing else
+    int is_host;     // the host agent of a game machine (op 102): starts servers
+    char key_id[MS_KEY_ID_SIZE]; // the key it connected with, "" = the secret
     struct dir_entry dir[DIR_PER_SERVER];
     uint8_t dir_count;
     uint64_t dir_sent; // dir_version this server was last sent
@@ -121,6 +126,7 @@ struct join
     uint64_t conn_id;
     uint8_t pos;
     uint64_t nonce;
+    int test; // asked by a test server
     char uuid[MS_UUID_SIZE];
     char pl_p[MS_PL_P_SIZE];
     // filled by the worker
@@ -458,6 +464,35 @@ static void start_flush(struct player *p)
 
 // ------------------------------------------------------------------ joins
 
+// A test server gets a copy of the account and nothing is remembered: the player
+// is not "online", a real session is not kicked, and nothing comes back
+static void join_test(struct join *j, struct ms_gconn *c)
+{
+    struct player *p = calloc(1, sizeof *p);
+    ms_strlcpy(p->uuid, j->uuid, sizeof p->uuid);
+    ms_strlcpy(p->username, j->account.username, sizeof p->username);
+    ms_strlcpy(p->token, j->pl_p, sizeof p->token);
+    ms_strlcpy(p->tag, j->account.tag, sizeof p->tag);
+    ms_strlcpy(p->nickname, j->rys.nickname, sizeof p->nickname);
+    p->xp = j->rys.xp;
+    p->checkpoint = j->rys.checkpoint;
+    p->pvp_points = j->rys.pvp_points;
+    p->is_dev = j->account.is_dev;
+    p->nonce = j->nonce;
+    p->pos = j->pos;
+    p->petals = parse_object(j->rys.petals);
+    p->failed_crafts = parse_object(j->rys.failed_crafts);
+    p->mob_kills = parse_object(j->rys.mob_kills);
+    p->loadout = parse_object(j->rys.loadout);
+    ms_log("games", "test join %s on %s", j->uuid, c->alias);
+    send_join_ok(c, p);
+    cJSON_Delete(p->petals);
+    cJSON_Delete(p->failed_crafts);
+    cJSON_Delete(p->mob_kills);
+    cJSON_Delete(p->loadout);
+    free(p);
+}
+
 static void adopt(struct join *j, struct ms_gconn *c)
 {
     struct player *p = find_player(j->uuid);
@@ -510,7 +545,9 @@ static void join_run(void *arg)
 {
     struct join *j = arg;
     ms_db_parteria_init(&j->rys);
-    j->verdict = ms_auth_verify(j->uuid, NULL, j->pl_p, &j->account);
+    j->verdict = j->test
+                     ? ms_auth_verify_test(j->uuid, j->pl_p, &j->account)
+                     : ms_auth_verify(j->uuid, NULL, j->pl_p, &j->account);
     if (j->verdict != ms_auth_ok)
         return;
     int rc = MS_DB->parteria_get(MS_DB, j->uuid, &j->rys);
@@ -523,7 +560,7 @@ static void join_run(void *arg)
     else if (rc != MS_DB_OK)
         j->verdict = ms_auth_error;
     // the player is online now: their numbers on the leaderboards are put right
-    else if (!j->account.is_dev)
+    else if (!j->account.is_dev && !j->test)
         ms_lb_push_parteria(j->uuid, j->account.username, &j->rys, 0, NULL, NULL,
                             NULL);
 }
@@ -542,6 +579,12 @@ static void join_done(void *arg)
         ms_log("games", "join denied for %s (%s)", j->uuid,
                j->verdict == ms_auth_expired ? "expired" : "invalid");
         send_kick(c, j->pos, j->nonce);
+        join_free(j);
+        return;
+    }
+    if (j->test)
+    {
+        join_test(j, c);
         join_free(j);
         return;
     }
@@ -648,6 +691,18 @@ static void on_join(struct ms_gconn *c, struct ms_reader *r)
         return;
     }
     ms_strlcpy(j->uuid, uuid, sizeof j->uuid);
+    j->test = c->is_test;
+    if (j->test)
+    {
+        char key[48];
+        snprintf(key, sizeof key, "testjoin:%s", c->key_id);
+        if (!ms_rl_hit(key, 120, 60))
+        {
+            send_kick(c, j->pos, j->nonce);
+            free(j);
+            return;
+        }
+    }
     ms_jobs_submit(join_run, join_done, j);
 }
 
@@ -784,7 +839,7 @@ static void on_chat(struct ms_gconn *from, struct ms_reader *r)
         return;
     for (struct ms_gconn *c = conns; c; c = c->next)
     {
-        if (c == from || c->closing)
+        if (c == from || c->closing || c->is_test)
             continue;
         struct ms_writer w;
         ms_writer_init(&w, 160, 1);
@@ -859,6 +914,91 @@ static void send_directory(struct ms_gconn *to)
     to->dir_sent_ms = ms_now_ms();
 }
 
+// ------------------------------------------------ game servers on demand
+// Only ON_DEMAND_MAX of these run at a time. One is started when a client asks for
+// it; it stops itself when nobody is on it (RR_IDLE_SHUTDOWN_SECONDS), which frees
+// its place. `up` follows the connections and is written by the event loop only.
+
+struct od_server
+{
+    char const *key;  // what the client calls it (the address it connects to)
+    char const *name; // RR_SERVER_NAME, the name in servers.conf
+    int up;           // connected to the master and not shutting down
+    int wanted;       // asked for, the command has not been run yet
+    int64_t started_ms; // when the command was run, 0 = not starting
+    pid_t pid;          // of the command, 0 once it has exited
+};
+static struct od_server od_servers[] = {{"default", "rrolf-hc", 0, 0, 0, 0},
+                                        {"pvp", "rrolf-pvp", 0, 0, 0, 0},
+                                        {"garden", "rrolf-garden", 0, 0, 0, 0},
+                                        {"mini", "rrolf-minigames", 0, 0, 0, 0}};
+#define OD_COUNT (sizeof od_servers / sizeof *od_servers)
+static pthread_mutex_t od_lock = PTHREAD_MUTEX_INITIALIZER;
+
+static int od_active(struct od_server const *s)
+{
+    return s->up || s->wanted || s->started_ms != 0;
+}
+
+static int od_managed(char const *name)
+{
+    if (MS_CONFIG.on_demand_max == 0)
+        return 0;
+    for (size_t i = 0; i < OD_COUNT; ++i)
+        if (strcmp(od_servers[i].name, name) == 0)
+            return 1;
+    return 0;
+}
+
+enum ms_play_state ms_games_play(char const *key, char *on, size_t size)
+{
+    enum ms_play_state state = ms_play_unknown;
+    int wake = 0;
+    if (size > 0)
+        on[0] = 0;
+    pthread_mutex_lock(&od_lock);
+    for (size_t i = 0; i < OD_COUNT; ++i)
+    {
+        struct od_server *s = &od_servers[i];
+        if (strcmp(s->key, key) != 0)
+            continue;
+        uint32_t active = 0;
+        for (size_t j = 0; j < OD_COUNT; ++j)
+            active += od_active(&od_servers[j]);
+        if (MS_CONFIG.on_demand_max == 0 || s->up)
+            state = ms_play_ready;
+        else if (od_active(s))
+            state = ms_play_starting;
+        else if (active >= MS_CONFIG.on_demand_max)
+        {
+            state = ms_play_full;
+            size_t o = 0;
+            for (size_t j = 0; j < OD_COUNT; ++j)
+                if (od_active(&od_servers[j]))
+                {
+                    int n = snprintf(on + o, size - o, "%s%s", o ? "," : "",
+                                     od_servers[j].key);
+                    if (n < 0 || (size_t)n >= size - o)
+                        break;
+                    o += n;
+                }
+        }
+        else
+        {
+            s->wanted = 1;
+            state = ms_play_starting;
+            wake = 1;
+        }
+        break;
+    }
+    pthread_mutex_unlock(&od_lock);
+    if (wake && context != NULL)
+        lws_cancel_service(context);
+    return state;
+}
+
+static void od_tick(int64_t now_ms);
+
 // ------------------------------------------------ restarting a dropped server
 
 static int safe_server_name(char const *s)
@@ -871,10 +1011,10 @@ static int safe_server_name(char const *s)
     return 1;
 }
 
-// RESTART_COMMAND with {name} replaced by the server's name
-static void restart_command_for(char *out, size_t size, char const *name)
+// a command with {name} replaced by the server's name
+static void command_for(char *out, size_t size, char const *in,
+                        char const *name)
 {
-    char const *in = MS_CONFIG.restart_command;
     size_t o = 0;
     while (*in && o + 1 < size)
     {
@@ -897,8 +1037,9 @@ extern char **environ;
 // does not come back in RESTART_WAIT_SECONDS, nothing more is done for it.
 static void maybe_restart(struct ms_gconn const *c)
 {
+    // a server that is started on demand comes back when somebody asks for it
     if (context == NULL || c->intentional || MS_CONFIG.restart_command[0] == 0 ||
-        c->name[0] == 0)
+        c->name[0] == 0 || od_managed(c->name))
         return;
     if (!safe_server_name(c->name))
     {
@@ -917,7 +1058,7 @@ static void maybe_restart(struct ms_gconn const *c)
     if (job == NULL)
         return;
     char command[1024];
-    restart_command_for(command, sizeof command, c->name);
+    command_for(command, sizeof command, MS_CONFIG.restart_command, c->name);
     char *argv[] = {"sh", "-c", command, NULL};
     pid_t pid = 0;
     if (posix_spawn(&pid, "/bin/sh", NULL, NULL, argv, environ) != 0)
@@ -981,6 +1122,87 @@ static void restart_jobs_tick(int64_t now_ms)
     }
 }
 
+static void od_tick(int64_t now_ms)
+{
+    if (MS_CONFIG.on_demand_max == 0)
+        return;
+    pthread_mutex_lock(&od_lock);
+    for (size_t i = 0; i < OD_COUNT; ++i)
+    {
+        struct od_server *s = &od_servers[i];
+        s->up = 0;
+        for (struct ms_gconn *c = conns; c; c = c->next)
+            if (!c->closing && !c->intentional && strcmp(c->name, s->name) == 0)
+                s->up = 1;
+        if (s->pid != 0)
+        {
+            int status = 0;
+            if (waitpid(s->pid, &status, WNOHANG) == s->pid)
+            {
+                s->pid = 0;
+                if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+                {
+                    ms_log("ondemand", "starting %s failed", s->name);
+                    s->started_ms = 0;
+                }
+            }
+        }
+        if (s->up)
+        {
+            if (s->started_ms != 0)
+                ms_log("ondemand", "%s is up", s->name);
+            s->wanted = 0;
+            s->started_ms = 0;
+            continue;
+        }
+        if (s->started_ms != 0 &&
+            now_ms - s->started_ms >=
+                (int64_t)MS_CONFIG.restart_wait_seconds * 1000)
+        {
+            ms_log("ondemand", "%s did not come up: giving up", s->name);
+            s->started_ms = 0;
+        }
+        if (!s->wanted || s->started_ms != 0 || s->pid != 0)
+            continue;
+        s->wanted = 0;
+        struct ms_gconn *host = NULL;
+        for (struct ms_gconn *c = conns; c; c = c->next)
+            if (!c->closing && c->is_host)
+                host = c;
+        if (host != NULL)
+        {
+            struct ms_writer w;
+            ms_writer_init(&w, 64, 1);
+            ms_writer_u8(&w, 6); // start this server
+            ms_writer_string(&w, s->name);
+            queue_message(host, &w);
+            s->started_ms = now_ms;
+            ms_log("ondemand", "asking the game machine to start %s", s->name);
+            continue;
+        }
+        if (MS_CONFIG.start_command[0] == 0)
+        {
+            ms_log("ondemand", "no game machine is connected to start %s",
+                   s->name);
+            continue;
+        }
+        char command[1024];
+        command_for(command, sizeof command, MS_CONFIG.start_command, s->name);
+        char *argv[] = {"sh", "-c", command, NULL};
+        pid_t pid = 0;
+        if (posix_spawn(&pid, "/bin/sh", NULL, NULL, argv, environ) != 0)
+        {
+            ms_log("ondemand", "could not run the start command for %s",
+                   s->name);
+            continue;
+        }
+        s->pid = pid;
+        s->started_ms = now_ms;
+        ms_log("ondemand", "starting %s", s->name);
+    }
+    pthread_mutex_unlock(&od_lock);
+}
+
 // op 9: the end of a minigame match. mode\0 pin\0 count:u8, then per player
 // uuid\0 won:u8. Counted for the leaderboards only with the right PIN.
 struct mg_result
@@ -1034,7 +1256,12 @@ static void handle_message(struct ms_gconn *c, uint8_t const *data, size_t len)
 {
     struct ms_reader r;
     ms_reader_init(&r, data, len);
-    switch (ms_reader_u8(&r))
+    uint8_t op = ms_reader_u8(&r);
+    // a test server may only ask for the account of a player who logged in
+    // there: no saves, chat, squads, leaderboards, names or starting servers
+    if (c->is_test && op != 0)
+        return;
+    switch (op)
     {
     case 0:
         on_join(c, &r);
@@ -1060,6 +1287,10 @@ static void handle_message(struct ms_gconn *c, uint8_t const *data, size_t len)
     case 9:
         on_minigame_result(&r);
         break;
+    case 102: // "I start servers on a game machine": see od_tick
+        c->is_host = 1;
+        ms_log("games", "host agent connected as %s", c->alias);
+        break;
     case 101: // server id: the name the server was started with
     {
         char name[sizeof c->name];
@@ -1081,17 +1312,32 @@ static void handle_message(struct ms_gconn *c, uint8_t const *data, size_t len)
 
 // ------------------------------------------------------------- websocket
 
-static int authorised(struct lws *wsi)
+// Game servers need a key that may write. On the private port the old shared
+// secret still works (all on one machine)
+static int authorised(struct lws *wsi, char key_id[MS_KEY_ID_SIZE], int *test)
 {
+    key_id[0] = 0;
+    *test = 0;
+    char header[160] = "";
+    int n = lws_hdr_custom_copy(wsi, header, sizeof header, "x-server-secret:",
+                                16);
+    if (n > 0)
+    {
+        enum ms_scope scope = ms_keys_check(header, key_id);
+        *test = scope == ms_scope_test;
+        if (scope == ms_scope_write || scope == ms_scope_test)
+            return 1;
+    }
+    key_id[0] = 0;
+    struct lws_vhost *vhost = lws_get_vhost(wsi);
+    if (vhost == NULL || strcmp(lws_get_vhost_name(vhost), "local") != 0)
+        return 0;
     char path[256] = "";
     lws_hdr_copy(wsi, path, sizeof path, WSI_TOKEN_GET_URI);
     char expected[256];
     snprintf(expected, sizeof expected, "/api/%s", MS_CONFIG.server_secret);
     if (ms_ct_str_equal(path, expected))
         return 1;
-    char header[160] = "";
-    int n = lws_hdr_custom_copy(wsi, header, sizeof header, "x-server-secret:",
-                                16);
     return n > 0 && ms_ct_str_equal(header, MS_CONFIG.server_secret);
 }
 
@@ -1128,6 +1374,19 @@ static void conn_free(struct ms_gconn *c)
     free(c->rx);
 }
 
+static char pending_key[MS_KEY_ID_SIZE];
+static int pending_test;
+
+// connections of test servers at once
+#define MAX_TEST_CONNS 16
+static int test_conns()
+{
+    int n = 0;
+    for (struct ms_gconn *c = conns; c; c = c->next)
+        n += c->is_test;
+    return n;
+}
+
 int ms_games_ws_callback(struct lws *wsi, enum lws_callback_reasons reason,
                          void *user, void *in, size_t len)
 {
@@ -1135,7 +1394,8 @@ int ms_games_ws_callback(struct lws *wsi, enum lws_callback_reasons reason,
     switch (reason)
     {
     case LWS_CALLBACK_FILTER_PROTOCOL_CONNECTION:
-        if (!authorised(wsi))
+        if (!authorised(wsi, pending_key, &pending_test) ||
+            (pending_test && test_conns() >= MAX_TEST_CONNS))
         {
             ms_log("games", "rejected game server connection");
             return 1;
@@ -1146,6 +1406,9 @@ int ms_games_ws_callback(struct lws *wsi, enum lws_callback_reasons reason,
         memset(c, 0, sizeof *c);
         c->id = next_conn_id++;
         c->wsi = wsi;
+        // (noted a moment ago, for this connection: the loop is one thread)
+        ms_strlcpy(c->key_id, pending_key, sizeof c->key_id);
+        c->is_test = pending_test;
         alias_string(c->alias, sizeof c->alias, next_alias++);
         c->next = conns;
         conns = c;
@@ -1162,6 +1425,8 @@ int ms_games_ws_callback(struct lws *wsi, enum lws_callback_reasons reason,
     {
         if (c->closing)
             return 0;
+        if (c->key_id[0] && ms_keys_revoked(c->key_id))
+            return -1;
         if (c->rx_len + len > MAX_RX)
             return -1;
         c->rx = realloc(c->rx, c->rx_len + len + 1);
@@ -1178,6 +1443,8 @@ int ms_games_ws_callback(struct lws *wsi, enum lws_callback_reasons reason,
     }
     case LWS_CALLBACK_SERVER_WRITEABLE:
     {
+        if (c->key_id[0] && ms_keys_revoked(c->key_id))
+            return -1;
         struct outmsg *m = c->out_head;
         if (m == NULL)
             return 0;
@@ -1276,10 +1543,18 @@ void ms_games_tick()
 
     int64_t now_ms = ms_now_ms();
     restart_jobs_tick(now_ms);
+    od_tick(now_ms);
     for (struct ms_gconn *c = conns; c; c = c->next)
-        if (!c->closing &&
-            (c->dir_sent != dir_version || now_ms - c->dir_sent_ms >= DIR_REFRESH_MS))
+    {
+        if (c->closing)
+            continue;
+        if (c->key_id[0] && ms_keys_revoked(c->key_id))
+            lws_callback_on_writable(c->wsi); // which closes it
+        else if (!c->is_host && !c->is_test &&
+                 (c->dir_sent != dir_version ||
+                  now_ms - c->dir_sent_ms >= DIR_REFRESH_MS))
             send_directory(c);
+    }
     // Every FLUSH_INTERVAL_MS the progress of all the players who changed since is
     // saved together (one request, and one for their leaderboards). A player who
     // left is saved at once

@@ -82,11 +82,20 @@ enum rr_mg_mode
 // the bubble of a hider comes back after this long
 #define RR_HAS_BUBBLE_COOLDOWN_TICKS (60 * 25)
 
+// the highest level there is to give: 12 slots, the most there are (the same level
+// the dev inventory has). The seekers of hide and seek and a new build of team
+// deathmatch are this level
+#define RR_MG_MAX_LEVEL 140
+// team deathmatch with a new build: the host picks it in the panel. Everybody gets
+// RR_MG_MAX_LEVEL and every petal at the best rarity, and the teams have this many
+// seconds to put their loadout together before the fight begins
+#define RR_TDM_BUILD_SECONDS 60
+
 enum rr_ctf_phase
 {
     rr_ctf_phase_lobby,     // squads are linked, waiting for the host
     rr_ctf_phase_placement, // leaders place their flag points
-    rr_ctf_phase_farm,      // walls up, farm mobs and craft
+    rr_ctf_phase_farm,      // walls up, farm mobs and craft (team deathmatch: the build time)
     rr_ctf_phase_war,       // walls down, take the flags
     rr_ctf_phase_ended
 };

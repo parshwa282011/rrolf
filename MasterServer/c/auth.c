@@ -77,13 +77,28 @@ int ms_auth_valid_email(char const *s)
     return 1;
 }
 
+// each hash takes 64 MB while it runs: one at a time, so that many logins at once
+// cannot take the machine's memory
+static pthread_mutex_t pwhash_lock = PTHREAD_MUTEX_INITIALIZER;
+
+int ms_auth_verify_password(char const *hash, char const *password)
+{
+    pthread_mutex_lock(&pwhash_lock);
+    int ok = crypto_pwhash_str_verify(hash, password, strlen(password)) == 0;
+    pthread_mutex_unlock(&pwhash_lock);
+    return ok;
+}
+
 int ms_auth_hash_password(char out[MS_PW_HASH_SIZE], char const *password)
 {
-    return crypto_pwhash_str(out, password, strlen(password),
-                             crypto_pwhash_OPSLIMIT_INTERACTIVE,
-                             crypto_pwhash_MEMLIMIT_INTERACTIVE) == 0
-               ? 0
-               : -1;
+    pthread_mutex_lock(&pwhash_lock);
+    int rc = crypto_pwhash_str(out, password, strlen(password),
+                               crypto_pwhash_OPSLIMIT_INTERACTIVE,
+                               crypto_pwhash_MEMLIMIT_INTERACTIVE) == 0
+                 ? 0
+                 : -1;
+    pthread_mutex_unlock(&pwhash_lock);
+    return rc;
 }
 
 // verified for accounts that do not exist so response time does not reveal
@@ -96,8 +111,7 @@ static void make_dummy() { ms_auth_hash_password(dummy_hash, "not-a-real-passwor
 static void burn_time(char const *password)
 {
     pthread_once(&dummy_once, make_dummy);
-    volatile int ignored = crypto_pwhash_str_verify(dummy_hash, password,
-                                                    strlen(password));
+    volatile int ignored = ms_auth_verify_password(dummy_hash, password);
     (void)ignored;
 }
 
@@ -280,8 +294,7 @@ void ms_h_login(struct ms_req *req, struct ms_res *res)
     {
         int ok = 0;
         if (rc == MS_DB_OK)
-            ok = crypto_pwhash_str_verify(a.pw_hash, password,
-                                          strlen(password)) == 0;
+            ok = ms_auth_verify_password(a.pw_hash, password);
         else
             burn_time(password);
         if (!ok)
@@ -457,4 +470,55 @@ void ms_h_provider_unavailable(struct ms_req *req, struct ms_res *res)
     ms_res_error(res, 503, "provider_unavailable",
                  "This sign-in method is unavailable: the email service is "
                  "not working right now");
+}
+
+enum ms_auth_result ms_auth_verify_test(char const *uuid, char const *token,
+                                        struct ms_db_account *out)
+{
+    if (!ms_uuid_valid(uuid) || token == NULL)
+        return ms_auth_invalid;
+    int rc = MS_DB->account_get(MS_DB, ms_db_by_uuid, uuid, NULL, out);
+    if (rc == MS_DB_NOT_FOUND)
+        return ms_auth_invalid;
+    if (rc != MS_DB_OK)
+        return ms_auth_error;
+    switch (ms_token_check_test(token, out->uuid, out->pw_hash, out->token_key,
+                                ms_now()))
+    {
+    case ms_token_ok:
+        return ms_auth_needs_verification(out) ? ms_auth_unverified
+                                               : ms_auth_ok;
+    case ms_token_expired:
+        return ms_auth_expired;
+    default:
+        return ms_auth_invalid;
+    }
+}
+
+void ms_h_test_token(struct ms_req *req, struct ms_res *res)
+{
+    cJSON *body = ms_req_json(req);
+    char const *pl_t = ms_json_str(body, "pl_t");
+    struct ms_db_account a;
+    enum ms_auth_result r = ms_auth_verify(ms_json_str(body, "uuid"), pl_t,
+                                           ms_json_str(body, "pl_p"), &a);
+    // the full login is needed: a test server only ever sees a test token
+    if (pl_t == NULL)
+        r = ms_auth_invalid;
+    if (r != ms_auth_ok)
+        ms_auth_res_failure(res, r);
+    else
+    {
+        char token[MS_TEST_TOKEN_SIZE];
+        int64_t expires = ms_now() + MS_TEST_TOKEN_LIFETIME;
+        ms_token_make_test(token, a.uuid, a.pw_hash, a.token_key, expires);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddBoolToObject(o, "ok", 1);
+        cJSON_AddStringToObject(o, "uuid", a.uuid);
+        cJSON_AddStringToObject(o, "username", a.username);
+        cJSON_AddStringToObject(o, "test_token", token);
+        cJSON_AddNumberToObject(o, "expires_at", (double)expires);
+        ms_res_json(res, 200, o);
+    }
+    cJSON_Delete(body);
 }

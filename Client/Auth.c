@@ -22,6 +22,10 @@
 #ifdef EMSCRIPTEN
 #include <emscripten.h>
 #endif
+#ifdef RR_NATIVE
+#include <Client/Native/Host.h>
+extern struct rr_host const *rr_host_table;
+#endif
 
 #include <Client/Game.h>
 #include <Shared/Api.h>
@@ -140,10 +144,75 @@ void rr_auth_on_response(int status, char *uuid, char *pl_p, char *username)
                           "page to try again.");
 }
 
+#if defined(EMSCRIPTEN) && defined(RR_TEST_SITE)
+// A test site has no log in of its own: the real site hands a test login over
+// in the address (#uuid=..&plp=..&name=..&exp=..). Kept for the tab, a day
+static void test_login()
+{
+    EM_ASM(
+        {
+            const login = UTF8ToString($0);
+            const h = window.location.hash || "";
+            const find = function(key)
+            {
+                const m = new RegExp("[#&]" + key + "=([^&]*)").exec(h);
+                try
+                {
+                    return m ? decodeURIComponent(m[1]).slice(0, 190) : "";
+                }
+                catch (e)
+                {
+                    return "";
+                }
+            };
+            const keys = ([ "uuid", "plp", "name", "exp" ]);
+            const v = {};
+            if (find("uuid") && find("plp"))
+            {
+                for (const k of keys)
+                {
+                    v[k] = find(k);
+                    try { window.sessionStorage["test_" + k] = v[k]; } catch (e) {}
+                }
+                window.history.replaceState(null, "", window.location.pathname +
+                                                          window.location.search);
+            }
+            else
+                for (const k of keys)
+                    try { v[k] = window.sessionStorage["test_" + k] || ""; }
+                    catch (e) { v[k] = ""; }
+            if (!v["uuid"] || !v["plp"] || Number(v["exp"]) * 1000 < Date.now())
+            {
+                window.location.replace(
+                    login + "?to=" +
+                    encodeURIComponent(window.location.origin +
+                                       window.location.pathname));
+                return;
+            }
+            const S = function(t)
+            {
+                const b = new TextEncoder().encode(t);
+                const p = _malloc(b.length + 1);
+                HEAPU8.set(b, p);
+                HEAPU8[p + b.length] = 0;
+                return p;
+            };
+            const args = ([ S(v["uuid"]), S(v["plp"]), S(v["name"] || "tester") ]);
+            _rr_auth_on_response(200, args[0], args[1], args[2]);
+            for (const p of args)
+                _free(p);
+        },
+        RR_TEST_LOGIN_URL);
+}
+#endif
+
 void rr_auth_start(struct rr_game *game)
 {
     auth_game = game;
-#ifdef EMSCRIPTEN
+#if defined(EMSCRIPTEN) && defined(RR_TEST_SITE)
+    game->auth.screen = rr_auth_screen_checking;
+    test_login();
+#elif defined(EMSCRIPTEN)
     // a Discord/Google/Apple sign in returns here as #oauth_code=<one time
     // code> (or #oauth_error=...): the log in page finishes it. A finished
     // account link (#oauth=linked) is only taken out of the address.
@@ -181,6 +250,11 @@ void rr_auth_start(struct rr_game *game)
         check_session();
     else
         go_to_login("");
+#elif defined(RR_NATIVE)
+    // the app logs in (the login page of the site) and answers with rr_auth_on_response
+    game->auth.screen = rr_auth_screen_checking;
+    if (rr_host_table != NULL && rr_host_table->auth_start != NULL)
+        rr_host_table->auth_start(rr_host_table->user);
 #else
     // native debug build: no browser, no accounts
     finish_login(game, "00000000-0000-4000-8000-000000000000", "native", "");
@@ -192,17 +266,33 @@ void rr_auth_link_discord(struct rr_game *game)
 #ifdef EMSCRIPTEN
     // linking Discord, Google or Apple, an email, deleting the account: the account page
     EM_ASM({ window.location.href = "/account"; });
+#elif defined(RR_NATIVE)
+    if (rr_host_table != NULL && rr_host_table->auth_account != NULL)
+        rr_host_table->auth_account(rr_host_table->user);
 #endif
 }
 
 void rr_auth_logout(struct rr_game *game)
 {
-#ifdef EMSCRIPTEN
+#if defined(EMSCRIPTEN) && defined(RR_TEST_SITE)
+    EM_ASM(
+        {
+            for (const k of [ "uuid", "plp", "name", "exp" ])
+                try { window.sessionStorage.removeItem("test_" + k); } catch (e) {}
+            window.location.replace(UTF8ToString($0) + "?to=" +
+                                    encodeURIComponent(window.location.origin +
+                                                       window.location.pathname));
+        },
+        RR_TEST_LOGIN_URL);
+#elif defined(EMSCRIPTEN)
     EM_ASM({
         delete window.localStorage["PL-T"];
         delete window.localStorage["PL-P"];
         delete window.localStorage["uuid"];
         window.location.replace("/login");
     });
+#elif defined(RR_NATIVE)
+    if (rr_host_table != NULL && rr_host_table->auth_logout != NULL)
+        rr_host_table->auth_logout(rr_host_table->user);
 #endif
 }

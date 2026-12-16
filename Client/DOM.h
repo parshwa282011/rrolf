@@ -20,6 +20,8 @@
 
 void rr_dom_create_text_element(char const *, uint32_t);
 void rr_dom_set_password(char const *);
+// only digits can be typed in the box (the numeric keyboard on a phone)
+void rr_dom_set_numeric(char const *);
 void rr_dom_element_show(char const *);
 void rr_dom_element_hide(char const *);
 void rr_dom_element_update_position(char const *, float, float, float, float);
@@ -32,6 +34,10 @@ uint8_t rr_is_text_input_focused();
 void rr_copy_string(char const *);
 void rr_page_reload(uint8_t);
 uint8_t rr_dom_test_mobile();
+// the phone apps (their user agent has RysteriaApp): already full screen, bigger interface
+uint8_t rr_dom_in_app();
+// the space the screen takes away at the sides (axis 0) or at the top and bottom (axis 1), in CSS pixels, at most 48
+float rr_dom_safe_inset(uint8_t axis);
 void rr_page_open(char const *, uint8_t);
 void rr_dom_set_cursor(uint8_t);
 void rr_dom_get_socket_url(uint16_t, char const *, char *);

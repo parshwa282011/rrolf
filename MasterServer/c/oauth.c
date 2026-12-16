@@ -179,6 +179,60 @@ static void link_start_for(struct provider const *P, struct ms_req *req,
     cJSON_Delete(body);
 }
 
+// What a successful sign in becomes: a one time code (valid two minutes) that the page trades for
+// the login (/oauth/exchange). The account exists: it is a login; else a pending signup is made.
+// 0 and the code in id_out, else -1
+static int login_exchange(struct provider const *P, struct ms_discord_user *user,
+                          char *id_out, size_t id_size)
+{
+    struct ms_tmp exchange;
+    memset(&exchange, 0, sizeof exchange);
+    exchange.kind = ms_tmp_exchange;
+    struct ms_db_account existing;
+    int rc = MS_DB->account_get(MS_DB, ms_db_by_link, P->name, user->id,
+                                &existing);
+    if (rc == MS_DB_OK)
+    {
+        ms_strlcpy(exchange.s1, "ok", sizeof exchange.s1);
+        ms_strlcpy(exchange.uuid, existing.uuid, sizeof exchange.uuid);
+        // Apple: keep the newest token, it is the one that will be revoked at a deletion
+        char sealed[400];
+        seal_refresh(P->name, user, sealed, sizeof sealed);
+        if (sealed[0])
+        {
+            struct ms_db_link links[8];
+            int n = MS_DB->links_get(MS_DB, existing.uuid, links, 8);
+            for (int i = 0; i < n; ++i)
+                if (strcmp(links[i].provider, P->name) == 0)
+                {
+                    ms_strlcpy(links[i].token, sealed, sizeof links[i].token);
+                    MS_DB->link_put(MS_DB, existing.uuid, &links[i]);
+                }
+        }
+    }
+    else if (rc == MS_DB_NOT_FOUND)
+    {
+        struct ms_tmp pending;
+        memset(&pending, 0, sizeof pending);
+        pending.kind = ms_tmp_pending;
+        ms_strlcpy(pending.s1, P->name, sizeof pending.s1);
+        ms_strlcpy(pending.s2, user->id, sizeof pending.s2);
+        ms_strlcpy(pending.s3, user->email, sizeof pending.s3);
+        ms_strlcpy(pending.s4, user->username, sizeof pending.s4);
+        seal_refresh(P->name, user, pending.s5, sizeof pending.s5);
+        if (ms_tmp_create(&pending, 900) != 0)
+            return -1;
+        ms_strlcpy(exchange.s1, "pending", sizeof exchange.s1);
+        ms_strlcpy(exchange.s2, pending.id, sizeof exchange.s2);
+    }
+    else
+        return -1;
+    if (ms_tmp_create(&exchange, 120) != 0)
+        return -1;
+    ms_strlcpy(id_out, exchange.id, id_size);
+    return 0;
+}
+
 // `args` is the query (Discord, Google) or the form body (Apple's form_post)
 static void callback_for(struct provider const *P, char const *args,
                          struct ms_res *res)
@@ -236,60 +290,13 @@ static void callback_for(struct provider const *P, char const *args,
         return;
     }
 
-    struct ms_tmp exchange;
-    memset(&exchange, 0, sizeof exchange);
-    exchange.kind = ms_tmp_exchange;
-    struct ms_db_account existing;
-    int rc = MS_DB->account_get(MS_DB, ms_db_by_link, P->name, user.id,
-                                &existing);
-    if (rc == MS_DB_OK)
-    {
-        ms_strlcpy(exchange.s1, "ok", sizeof exchange.s1);
-        ms_strlcpy(exchange.uuid, existing.uuid, sizeof exchange.uuid);
-        // Apple: keep the newest token, it is the one that will be revoked at a deletion
-        char sealed[400];
-        seal_refresh(P->name, &user, sealed, sizeof sealed);
-        if (sealed[0])
-        {
-            struct ms_db_link links[8];
-            int n = MS_DB->links_get(MS_DB, existing.uuid, links, 8);
-            for (int i = 0; i < n; ++i)
-                if (strcmp(links[i].provider, P->name) == 0)
-                {
-                    ms_strlcpy(links[i].token, sealed, sizeof links[i].token);
-                    MS_DB->link_put(MS_DB, existing.uuid, &links[i]);
-                }
-        }
-    }
-    else if (rc == MS_DB_NOT_FOUND)
-    {
-        struct ms_tmp pending;
-        memset(&pending, 0, sizeof pending);
-        pending.kind = ms_tmp_pending;
-        ms_strlcpy(pending.s1, P->name, sizeof pending.s1);
-        ms_strlcpy(pending.s2, user.id, sizeof pending.s2);
-        ms_strlcpy(pending.s3, user.email, sizeof pending.s3);
-        ms_strlcpy(pending.s4, user.username, sizeof pending.s4);
-        seal_refresh(P->name, &user, pending.s5, sizeof pending.s5);
-        if (ms_tmp_create(&pending, 900) != 0)
-        {
-            redirect_client(res, "oauth_error", "server_error");
-            return;
-        }
-        ms_strlcpy(exchange.s1, "pending", sizeof exchange.s1);
-        ms_strlcpy(exchange.s2, pending.id, sizeof exchange.s2);
-    }
-    else
+    char exchange_id[128];
+    if (login_exchange(P, &user, exchange_id, sizeof exchange_id) != 0)
     {
         redirect_client(res, "oauth_error", "server_error");
         return;
     }
-    if (ms_tmp_create(&exchange, 120) != 0)
-    {
-        redirect_client(res, "oauth_error", "server_error");
-        return;
-    }
-    redirect_client(res, "oauth_code", exchange.id);
+    redirect_client(res, "oauth_code", exchange_id);
 }
 
 void ms_h_oauth_exchange(struct ms_req *req, struct ms_res *res)
@@ -423,6 +430,38 @@ void ms_h_providers(struct ms_req *req, struct ms_res *res)
     cJSON_AddBoolToObject(o, "google", ms_google_enabled());
     cJSON_AddBoolToObject(o, "apple", ms_apple_enabled());
     ms_res_json(res, 200, o);
+}
+
+// POST /oauth/apple/native {"code": "<authorizationCode>"}: the iOS app's own Sign in with Apple
+// sheet (ASAuthorizationController). The code is for the app (APPLE_APP_ID), Apple's token endpoint
+// answers it over TLS, and what follows is the same as after the website's sign in: the answer
+// is the one time code the app hands to the game page (#oauth_code=...)
+void ms_h_apple_native(struct ms_req *req, struct ms_res *res)
+{
+    if (!ms_apple_enabled() || MS_CONFIG.apple_app_id[0] == 0)
+    {
+        ms_res_error(res, 503, "provider_unavailable", NULL);
+        return;
+    }
+    cJSON *body = ms_req_json(req);
+    char const *code = ms_json_str(body, "code");
+    struct ms_discord_user user;
+    char exchange_id[128];
+    if (code == NULL || code[0] == 0 || strlen(code) > 1000)
+        ms_res_error(res, 400, "bad_request", NULL);
+    else if (ms_apple_exchange_native(code, &user) != 0)
+        ms_res_error(res, 401, "provider_failed", NULL);
+    else if (login_exchange(&APPLE, &user, exchange_id, sizeof exchange_id) != 0)
+        ms_res_error(res, 500, "server_error", NULL);
+    else
+    {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddBoolToObject(o, "ok", 1);
+        cJSON_AddStringToObject(o, "oauth_code", exchange_id);
+        ms_res_json(res, 200, o);
+    }
+    memset(&user, 0, sizeof user);
+    cJSON_Delete(body);
 }
 
 void ms_h_apple_domain_file(struct ms_req *req, struct ms_res *res)

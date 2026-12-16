@@ -20,7 +20,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "admin.h"
 #include "config.h"
+#include "keys.h"
+#include "games.h"
 #include "leaderboard.h"
 #include "ratelimit.h"
 #include "util.h"
@@ -48,8 +51,29 @@ struct route
     uint32_t window;
 };
 
+static void ms_h_play(struct ms_req *req, struct ms_res *res)
+{
+    char key[16] = "", on[64] = "";
+    ms_query_arg(req->query, "server", key, sizeof key);
+    enum ms_play_state state = ms_games_play(key, on, sizeof on);
+    if (state == ms_play_unknown)
+    {
+        ms_res_error(res, 404, "unknown_server", NULL);
+        return;
+    }
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", state != ms_play_full);
+    cJSON_AddStringToObject(o, "state", state == ms_play_ready ? "ready"
+                                        : state == ms_play_full ? "full"
+                                                                : "starting");
+    cJSON_AddStringToObject(o, "on", on);
+    ms_res_json(res, 200, o);
+}
+
 static struct route const ROUTES[] = {
     {"GET", "/health", 0, ms_h_health, route_public, "health", 120, 60},
+    // a client asks for a game server before it connects (games.h)
+    {"GET", "/play", 0, ms_h_play, route_public, "play", 60, 60},
     // read by the leaderboard and stats pages. The master limits them, the page
     // does not have to behave: 60 a minute for an address, all routes together
     {"GET", "/leaderboard", 0, ms_h_leaderboard, route_public, "leaderboard",
@@ -62,6 +86,8 @@ static struct route const ROUTES[] = {
     {"POST", "/auth/signup", 0, ms_h_signup, route_public, "signup", 5, 3600},
     {"POST", "/auth/login", 0, ms_h_login, route_public, "login", 10, 600},
     {"POST", "/auth/session", 0, ms_h_session, route_public, "session", 60, 60},
+    {"POST", "/auth/test-token", 0, ms_h_test_token, route_public, "test_token",
+     30, 3600},
     {"POST", "/auth/logout-all", 0, ms_h_logout_all, route_public, "logout",
      10, 600},
     {"POST", "/auth/account", 0, ms_h_account_info, route_public, "account",
@@ -103,6 +129,9 @@ static struct route const ROUTES[] = {
     // Apple posts the browser back here from its own site
     {"POST", "/oauth/apple/callback", 0, ms_h_apple_callback, route_public,
      "oauth_callback", 30, 600},
+    // the iOS app's own Sign in with Apple sheet (no browser, so no origin)
+    {"POST", "/oauth/apple/native", 0, ms_h_apple_native, route_public,
+     "oauth_native", 20, 600},
     {"POST", "/oauth/apple/link-start", 0, ms_h_apple_link_start, route_public,
      "oauth_link", 10, 600},
     {"GET", "/oauth/providers", 0, ms_h_providers, route_public, "providers",
@@ -293,9 +322,55 @@ static void apply_cors(struct ms_req const *req, struct ms_res *res)
         ms_strlcpy(res->allow_origin, req->origin, sizeof res->allow_origin);
 }
 
+// what a request to a server route may do: with the shared secret (only on the
+// private port) or with a key
+static enum ms_scope server_scope(struct ms_req const *req)
+{
+    if (!req->from_public &&
+        ms_ct_str_equal(req->server_secret, MS_CONFIG.server_secret))
+        return ms_scope_write;
+    return ms_keys_check(req->server_secret, NULL);
+}
+
+// the routes under /srv/ that change nothing
+static int route_only_reads(struct route const *route)
+{
+    return strcmp(route->path, "/srv/verify") == 0 ||
+           strcmp(route->path, "/srv/gardn/load") == 0 ||
+           strcmp(route->path, "/srv/leaderboard/top") == 0;
+}
+
 void ms_route(struct ms_req *req, struct ms_res *res)
 {
     memset(res, 0, sizeof *res);
+
+    if (req->from_admin)
+    {
+        ms_admin_route(req, res);
+        return;
+    }
+    // on the public port nothing answers without a key: the game servers send
+    // theirs as X-Server-Secret, the web server in front of the site as X-Proxy-Key
+    if (req->from_public)
+    {
+        // (a test key is never a proxy key: its holder may not say who is asking)
+        enum ms_scope proxy = ms_keys_check(req->proxy_key, NULL);
+        enum ms_scope server = ms_keys_check(req->server_secret, NULL);
+        int proxied = proxy == ms_scope_read || proxy == ms_scope_write;
+        if (!proxied && server == ms_scope_none)
+        {
+            ms_res_error(res, 401, "key_required", NULL);
+            return;
+        }
+        // other people hold test keys: the routes of the game servers, no others
+        if (!proxied && server == ms_scope_test &&
+            strncmp(req->path, "/srv/", 5) != 0 &&
+            strcmp(req->path, "/health") != 0)
+        {
+            ms_res_error(res, 403, "test_key", NULL);
+            return;
+        }
+    }
 
     if (strcmp(req->method, "OPTIONS") == 0)
     {
@@ -316,7 +391,6 @@ void ms_route(struct ms_req *req, struct ms_res *res)
     char key[128];
     if (route->kind == route_server)
     {
-        char const *secret = MS_CONFIG.server_secret;
         // never reachable from a browser
         if (req->origin[0])
         {
@@ -324,16 +398,35 @@ void ms_route(struct ms_req *req, struct ms_res *res)
             return;
         }
         snprintf(key, sizeof key, "badsecret:%s", req->ip);
-        if (ms_rl_blocked(key, 20, 60))
+        enum ms_scope scope = server_scope(req);
+        // (a right key is never locked out by somebody else's wrong ones)
+        if (scope == ms_scope_none)
         {
-            ms_res_error(res, 429, "rate_limited", NULL);
-            return;
-        }
-        if (!ms_ct_str_equal(req->server_secret, secret))
-        {
+            if (ms_rl_blocked(key, 20, 60))
+            {
+                ms_res_error(res, 429, "rate_limited", NULL);
+                return;
+            }
             ms_rl_add(key, 60);
             ms_res_error(res, 403, "forbidden", NULL);
             return;
+        }
+        if (scope != ms_scope_write && !route_only_reads(route))
+        {
+            ms_res_error(res, 403, "read_only_key", NULL);
+            return;
+        }
+        req->test_key = scope == ms_scope_test;
+        if (req->test_key)
+        {
+            char id[MS_KEY_ID_SIZE];
+            ms_keys_check(req->server_secret, id);
+            snprintf(key, sizeof key, "testkey:%s", id);
+            if (!ms_rl_hit(key, 600, 60))
+            {
+                ms_res_error(res, 429, "rate_limited", NULL);
+                return;
+            }
         }
         route->handler(req, res);
         return;

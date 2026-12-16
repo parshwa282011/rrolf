@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Parteria: log in to a test site</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link href="/favicon.ico" rel="icon" sizes="any">
+<style>
+@font-face { font-family: "Ubuntu"; font-weight: 700; src: url("/fonts/Ubuntu-Bold.ttf") format("truetype"); }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: "Ubuntu", system-ui, sans-serif; font-weight: 700; color: #fff; background: #1ea761; min-height: 100vh; padding: 24px 12px; }
+main { max-width: 520px; margin: 0 auto; background: rgba(32, 32, 32, 0.9); border-radius: 10px; padding: 20px; }
+h1 { font-size: 24px; margin-bottom: 12px; }
+p { font-size: 15px; line-height: 1.45; margin: 10px 0; color: #ddd; overflow-wrap: anywhere; }
+#host { color: #ffe16b; }
+button { font: inherit; font-size: 16px; color: #fff; border: 2px solid #111; border-radius: 6px; padding: 10px 14px; cursor: pointer; background: #3aa84a; margin: 8px 8px 0 0; }
+button.no { background: #666; }
+[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+    <h1>Log in to a test site</h1>
+    <p id="msg">Checking your login...</p>
+    <div id="ask" hidden>
+        <p>Use your account on <span id="host"></span>?</p>
+        <p>This is a test site, run by whoever gave you the link. It can see your username and your
+            saved builds for a day. It cannot play on the real game as you, change your account or
+            save anything to it.</p>
+        <button id="yes">Use my account there</button>
+        <button id="no" class="no">Cancel</button>
+    </div>
+</main>
+<script>
+"use strict";
+(() => {
+    const qs = new URLSearchParams(location.search);
+    const $ = (id) => document.getElementById(id);
+    const say = (text) => { $("msg").textContent = text; $("msg").hidden = false; };
+    const api = /^game\./.test(location.hostname)
+        ? location.protocol + "//" + location.host.replace(/^game\./, "api-game.")
+        : location.protocol + "//" + location.hostname + ":55554";
+
+    // never inside somebody else's page: the button has to be seen to be pressed
+    if (window.top !== window.self) return say("Open this page on its own.");
+
+    let to = null;
+    try {
+        const u = new URL(qs.get("to") || "");
+        if ((u.protocol === "https:" || u.protocol === "http:") && !u.username && !u.password &&
+            u.origin !== location.origin)
+            to = u.origin + u.pathname;
+    } catch (e) {}
+    if (!to) return say("This link has no test site to go to.");
+
+    const toLogin = (again) => location.replace("/login?" + (again ? "relogin=1&" : "") + "next=" +
+        encodeURIComponent("/link.html?to=" + encodeURIComponent(to)));
+    let uuid, plt, plp;
+    try {
+        uuid = localStorage.getItem("uuid");
+        plt = localStorage.getItem("PL-T");
+        plp = localStorage.getItem("PL-P");
+    } catch (e) {
+        return say("This browser does not let the page read your login.");
+    }
+    if (!uuid || !plt || !plp) return toLogin(false);
+
+    $("host").textContent = new URL(to).host;
+    $("msg").hidden = true;
+    $("ask").hidden = false;
+    $("no").onclick = () => location.replace("/");
+    $("yes").onclick = async () => {
+        $("yes").disabled = true;
+        let status = 0, j = {};
+        try {
+            const r = await fetch(api + "/auth/test-token", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ uuid: uuid, pl_t: plt, pl_p: plp }),
+            });
+            status = r.status;
+            j = await r.json();
+        } catch (e) {}
+        if (status === 401 || status === 403) return toLogin(true);
+        if (status !== 200 || !j.test_token) {
+            $("yes").disabled = false;
+            return say(status === 429 ? "Too many tries, wait a little." : "That did not work, try again.");
+        }
+        // after the #: it is not sent to any server with the address
+        location.replace(to + "#uuid=" + encodeURIComponent(j.uuid) + "&plp=" + encodeURIComponent(j.test_token) +
+            "&name=" + encodeURIComponent(j.username) + "&exp=" + Math.floor(j.expires_at));
+    };
+})();
+</script>
+</body>
+</html>

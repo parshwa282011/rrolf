@@ -196,6 +196,7 @@ struct rr_game_ctf
     // host panel
     char codes[RR_CTF_MAX_TEAMS - 1][16];
     uint8_t mode_select; // what the host picks, rr_mg_mode
+    uint8_t build_select; // team deathmatch: 0 plays with the current builds, 1 a new max build
     char pin[RR_MG_PIN_MAX + 1];
     float start_confirm; // seconds left of "press start again"
     uint8_t place_cycle; // which flag point F moves once all are placed
@@ -388,10 +389,16 @@ struct rr_game
     uint8_t cg_logged_in : 1;
     // the server has answered the login, so squad requests are accepted
     uint8_t account_ready : 1;
+    // the dev hacks are on for this connection (dev skin, tools, dev inventory)
     uint8_t is_dev : 1;
+    // a developer account (accounts.is_dev): the main menu has the switch for the hacks, which
+    // is dev_flag (kept in localStorage, sent when connecting)
+    uint8_t dev_account : 1;
     uint8_t text_input_focused : 1;
     uint8_t account_synced : 1; // loadout / nickname taken from the master once
     uint8_t socket_error;
+    // "too many servers": which ones are on (the second line of the error)
+    char servers_on[96];
     uint8_t menu_open;
     uint8_t ticks_until_text_cache;
     uint8_t selected_biome;

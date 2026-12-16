@@ -20,7 +20,13 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 <head>
 <meta charset="utf-8">
 <title>Parteria Leaderboards</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- the phone apps show this page full screen: keep the text out of the notch, the colour goes to the edges -->
+<style>
+html { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); touch-action: manipulation; }
+/* iPhones zoom into a field whose text is smaller than 16px when it is tapped: on touch screens it is never smaller */
+@media (pointer: coarse) { input, select, textarea { font-size: 16px !important; } }
+</style>
 <link href="/favicon.ico" rel="icon" sizes="any">
 <link href="/logo.png" rel="icon" type="image/png">
 <link href="/apple-touch-icon.png" rel="apple-touch-icon">
@@ -208,14 +214,14 @@ const me = (() => {
 const $ = (id) => document.getElementById(id);
 // the buttons: the other pages of this game, and the other game
 $("nav").innerHTML = (GAME === "gardn"
-    ? '<a class="btn warn" href="/gardn/">Play Gardn</a><a class="btn" href="/gardn/stats">Petal stats</a><a class="btn" href="/leaderboard">Parteria leaderboards</a>'
-    : '<a class="btn" href="/">Play Parteria</a><a class="btn" href="/status">My stats</a><a class="btn" href="/stats">Find a player</a><a class="btn warn" href="/gardn/leaderboard">Gardn leaderboards</a>') +
+    ? '<a class="btn warn" href="/gardn/">Play Parshwaznia</a><a class="btn" href="/gardn/stats">Petal stats</a><a class="btn" href="/leaderboard">Parteria leaderboards</a>'
+    : '<a class="btn" href="/">Play Parteria</a><a class="btn" href="/status">My stats</a><a class="btn" href="/stats">Find a player</a><a class="btn warn" href="/gardn/leaderboard">Parshwaznia leaderboards</a>') +
     '<button class="btn alt" id="refresh" type="button">Refresh</button>';
-$("sub").textContent = GAME === "gardn" ? "Gardn" : "Parteria";
-document.title = (GAME === "gardn" ? "Gardn" : "Parteria") + " Leaderboards";
+$("sub").textContent = GAME === "gardn" ? "Parshwaznia" : "Parteria";
+document.title = (GAME === "gardn" ? "Parshwaznia" : "Parteria") + " Leaderboards";
 const GAMES = {
     rysteria: { title: "Parteria", cls: "rysteria" },
-    gardn: { title: "Gardn", cls: "gardn" },
+    gardn: { title: "Parshwaznia", cls: "gardn" },
 };
 // colour and picture of every board: the rarities of the game
 const LOOK = {

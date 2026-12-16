@@ -25,6 +25,7 @@
 #include "config.h"
 #include "games.h"
 #include "jobs.h"
+#include "keys.h"
 #include "leaderboard.h"
 #include "util.h"
 
@@ -35,6 +36,8 @@ static volatile sig_atomic_t quit;
 int ms_server_quitting() { return quit; }
 static struct lws_context *context;
 static lws_sorted_usec_list_t tick_sul;
+// the public TLS port and the key page's port, NULL when off
+static struct lws_vhost *tls_vhost, *admin_vhost;
 
 // One HTTP request. Allocated on the event loop thread, handled by a worker.
 struct http_job
@@ -145,12 +148,26 @@ static void fill_request(struct lws *wsi, struct http_job *job,
     lws_hdr_custom_copy(wsi, req->server_secret, sizeof req->server_secret,
                         "x-server-secret:", 16);
 
+    lws_hdr_custom_copy(wsi, req->proxy_key, sizeof req->proxy_key,
+                        "x-proxy-key:", 12);
+    lws_hdr_copy(wsi, req->host, sizeof req->host, WSI_TOKEN_HOST);
+    lws_hdr_copy(wsi, req->cookie, sizeof req->cookie, WSI_TOKEN_HTTP_COOKIE);
+    char flag[4] = "";
+    req->has_admin_header =
+        lws_hdr_custom_copy(wsi, flag, sizeof flag, "x-admin:", 8) > 0;
+    req->from_public = tls_vhost != NULL && lws_get_vhost(wsi) == tls_vhost;
+    req->from_admin = admin_vhost != NULL && lws_get_vhost(wsi) == admin_vhost;
+
     char peer[64] = "";
     lws_get_peer_simple(wsi, peer, sizeof peer);
     ms_strlcpy(req->ip, peer, sizeof req->ip);
     // only believe the proxy header when the request came from this machine
-    // (cloudflared connects over loopback)
-    if (MS_CONFIG.trust_proxy_header[0] && is_loopback(peer))
+    // (cloudflared connects over loopback), or from a web server with a key
+    int trusted = req->from_public
+                      ? ms_keys_check(req->proxy_key, NULL) == ms_scope_read ||
+                            ms_keys_check(req->proxy_key, NULL) == ms_scope_write
+                      : is_loopback(peer);
+    if (MS_CONFIG.trust_proxy_header[0] && trusted)
     {
         char name[96];
         size_t n = 0;
@@ -188,6 +205,21 @@ static int write_headers(struct lws *wsi, struct http_job *job)
     if (lws_add_http_header_by_name(wsi, (uint8_t const *)"x-content-type-options:",
                                     (uint8_t const *)"nosniff", 7, &p, end))
         return -1;
+    if (res->set_cookie[0] &&
+        lws_add_http_header_by_name(wsi, (uint8_t const *)"set-cookie:",
+                                    (uint8_t const *)res->set_cookie,
+                                    (int)strlen(res->set_cookie), &p, end))
+        return -1;
+    if (admin_vhost != NULL && lws_get_vhost(wsi) == admin_vhost)
+    {
+        static char const policy[] =
+            "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
+            "connect-src 'self'; form-action 'none'; frame-ancestors 'none'";
+        if (lws_add_http_header_by_name(
+                wsi, (uint8_t const *)"content-security-policy:",
+                (uint8_t const *)policy, (int)sizeof policy - 1, &p, end))
+            return -1;
+    }
     if (res->location[0] &&
         lws_add_http_header_by_token(wsi, WSI_TOKEN_HTTP_LOCATION,
                                      (uint8_t const *)res->location,
@@ -228,6 +260,11 @@ static int http_callback(struct lws *wsi, enum lws_callback_reasons reason,
         ms_jobs_drain_done();
         ms_games_tick();
         return 0;
+
+    case LWS_CALLBACK_FILTER_PROTOCOL_CONNECTION:
+        // a websocket that asks for no protocol (or "http") would land here: only
+        // the game protocol "g" takes websockets, and it asks for a key
+        return 1;
 
     case LWS_CALLBACK_HTTP:
     {
@@ -363,14 +400,16 @@ int ms_server_run()
     protocols[1] = (struct lws_protocols){"g", ms_games_ws_callback,
                                           ms_games_session_size(), 16384, 0,
                                           NULL, 0};
+    if (ms_keys_load(MS_CONFIG.keys_file) != 0)
+    {
+        ms_log("server", "the key file %s is not readable", MS_CONFIG.keys_file);
+        return -1;
+    }
     struct lws_context_creation_info info;
     memset(&info, 0, sizeof info);
-    info.port = MS_CONFIG.port;
-    info.iface = MS_CONFIG.bind_address[0] ? MS_CONFIG.bind_address : NULL;
-    info.protocols = protocols;
-    info.options = LWS_SERVER_OPTION_VALIDATE_UTF8 |
+    info.options = LWS_SERVER_OPTION_EXPLICIT_VHOSTS |
+                   LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT |
                    LWS_SERVER_OPTION_DISABLE_IPV6;
-    info.retry_and_idle_policy = &retry;
     info.timeout_secs = 30;
     info.pt_serv_buf_size = 32 * 1024;
 
@@ -378,8 +417,58 @@ int ms_server_run()
     context = lws_create_context(&info);
     if (context == NULL)
     {
-        ms_log("server", "could not listen on port %u", MS_CONFIG.port);
+        ms_log("server", "could not start the network");
         return -1;
+    }
+    // the private port: this machine and its network
+    info.vhost_name = "local";
+    info.port = MS_CONFIG.port;
+    info.iface = MS_CONFIG.bind_address[0] ? MS_CONFIG.bind_address : NULL;
+    info.protocols = protocols;
+    info.options = LWS_SERVER_OPTION_VALIDATE_UTF8 |
+                   LWS_SERVER_OPTION_DISABLE_IPV6;
+    info.retry_and_idle_policy = &retry;
+    if (lws_create_vhost(context, &info) == NULL)
+    {
+        ms_log("server", "could not listen on port %u", MS_CONFIG.port);
+        lws_context_destroy(context);
+        return -1;
+    }
+    if (MS_CONFIG.tls_port != 0)
+    {
+        struct lws_context_creation_info tls = info;
+        tls.vhost_name = "public";
+        tls.port = MS_CONFIG.tls_port;
+        tls.iface = NULL;
+        tls.options |= LWS_SERVER_OPTION_DO_SSL_GLOBAL_INIT;
+        tls.ssl_cert_filepath = MS_CONFIG.tls_cert;
+        tls.ssl_private_key_filepath = MS_CONFIG.tls_key;
+        // no HTTP/2: the keys travel in headers of our own, which libwebsockets 4.3
+        // does not give out on HTTP/2 requests
+        tls.alpn = "http/1.1";
+        // (never a plain port by mistake: a certificate is a must)
+        if (MS_CONFIG.tls_cert[0] != 0 && MS_CONFIG.tls_key[0] != 0)
+            tls_vhost = lws_create_vhost(context, &tls);
+        if (tls_vhost == NULL)
+        {
+            ms_log("server", "could not open the TLS port %u", MS_CONFIG.tls_port);
+            lws_context_destroy(context);
+            return -1;
+        }
+    }
+    if (MS_CONFIG.admin_port != 0)
+    {
+        struct lws_context_creation_info admin = info;
+        admin.vhost_name = "admin";
+        admin.port = MS_CONFIG.admin_port;
+        admin.iface = "127.0.0.1"; // never anything else
+        admin_vhost = lws_create_vhost(context, &admin);
+        if (admin_vhost == NULL)
+        {
+            ms_log("server", "could not open the key page's port");
+            lws_context_destroy(context);
+            return -1;
+        }
     }
     ms_jobs_set_context(context);
     ms_games_set_context(context);

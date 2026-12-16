@@ -33,6 +33,13 @@ struct ms_req
     char origin[160];
     char ip[64];
     char server_secret[160];
+    char proxy_key[160]; // X-Proxy-Key: the web server in front of the master
+    char host[96];
+    char cookie[256];
+    int test_key; // the key of a server route is a "test" key
+    int has_admin_header;
+    int from_public; // came in on the TLS port: a key is needed
+    int from_admin;  // came in on the key page's port
     char *body; // NUL terminated, may be NULL
     size_t body_len;
 };
@@ -44,6 +51,7 @@ struct ms_res
     size_t body_len;
     char content_type[48];
     char location[768]; // when non-empty: Location header
+    char set_cookie[200];
     char allow_origin[160]; // when non-empty: CORS headers are added
 };
 
@@ -91,6 +99,7 @@ void ms_h_google_callback(struct ms_req *, struct ms_res *);
 void ms_h_google_link_start(struct ms_req *, struct ms_res *);
 void ms_h_apple_start(struct ms_req *, struct ms_res *);
 void ms_h_apple_callback(struct ms_req *, struct ms_res *);
+void ms_h_apple_native(struct ms_req *, struct ms_res *);
 void ms_h_apple_link_start(struct ms_req *, struct ms_res *);
 // GET /oauth/providers: which ways to sign in are on
 void ms_h_providers(struct ms_req *, struct ms_res *);
@@ -135,6 +144,11 @@ enum ms_auth_result
 enum ms_auth_result ms_auth_verify(char const *uuid, char const *pl_t,
                                    char const *pl_p,
                                    struct ms_db_account *out);
+// the same for a test token (tokens.h): what a test server's players log in with
+enum ms_auth_result ms_auth_verify_test(char const *uuid, char const *token,
+                                        struct ms_db_account *out);
+// POST /auth/test-token {uuid, pl_t, pl_p} -> {ok, test_token, expires_at}
+void ms_h_test_token(struct ms_req *, struct ms_res *);
 // 1 when this account has to prove its email address before it can be used: it
 // has one, nobody proved it, codes can be mailed and REQUIRE_EMAIL_VERIFICATION
 // is on. Accounts made with Discord/Google/Apple have no address and never wait.
@@ -146,6 +160,8 @@ void ms_h_verify_send(struct ms_req *, struct ms_res *);
 void ms_h_verify_confirm(struct ms_req *, struct ms_res *);
 // builds { ok, uuid, username, is_dev, pl_t, pl_p, expires_at }
 cJSON *ms_auth_login_json(struct ms_db_account const *);
+// 1 = the password matches the hash
+int ms_auth_verify_password(char const *hash, char const *password);
 int ms_auth_hash_password(char out[MS_PW_HASH_SIZE], char const *password);
 int ms_auth_valid_username(char const *);
 int ms_auth_valid_password(char const *);

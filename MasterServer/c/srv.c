@@ -30,12 +30,22 @@
 #define MAX_FLUSH_CHANGES 512
 #define MAX_LOADOUT_LEN 64
 
+// the login a game server passes on. A test server's players have test tokens,
+// sent where the PL-P goes; a real server never accepts one, nor the other way
+static enum ms_auth_result srv_verify(struct ms_req const *req, cJSON *body,
+                                      struct ms_db_account *a)
+{
+    char const *uuid = ms_json_str(body, "uuid");
+    char const *token = ms_json_str(body, "pl_p");
+    return req->test_key ? ms_auth_verify_test(uuid, token, a)
+                         : ms_auth_verify(uuid, NULL, token, a);
+}
+
 void ms_h_srv_verify(struct ms_req *req, struct ms_res *res)
 {
     cJSON *body = ms_req_json(req);
     struct ms_db_account a;
-    enum ms_auth_result r = ms_auth_verify(ms_json_str(body, "uuid"), NULL,
-                                           ms_json_str(body, "pl_p"), &a);
+    enum ms_auth_result r = srv_verify(req, body, &a);
     if (r != ms_auth_ok)
         ms_auth_res_failure(res, r);
     else
@@ -54,8 +64,7 @@ void ms_h_srv_gardn_load(struct ms_req *req, struct ms_res *res)
 {
     cJSON *body = ms_req_json(req);
     struct ms_db_account a;
-    enum ms_auth_result r = ms_auth_verify(ms_json_str(body, "uuid"), NULL,
-                                           ms_json_str(body, "pl_p"), &a);
+    enum ms_auth_result r = srv_verify(req, body, &a);
     if (r != ms_auth_ok)
     {
         ms_auth_res_failure(res, r);

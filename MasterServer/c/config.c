@@ -179,6 +179,16 @@ int ms_config_from_env()
     c->restart_wait_seconds = get_uint("RESTART_WAIT_SECONDS", 90);
     if (c->restart_wait_seconds < 5)
         c->restart_wait_seconds = 5;
+    c->on_demand_max = get_uint("ON_DEMAND_MAX", 0);
+    // (without it the servers are started by the game machine's host agent)
+    get_str(c->start_command, sizeof c->start_command, "START_COMMAND", "");
+    c->tls_port = (uint16_t)get_uint("TLS_PORT", 0);
+    get_str(c->tls_cert, sizeof c->tls_cert, "TLS_CERT", "");
+    get_str(c->tls_key, sizeof c->tls_key, "TLS_KEY", "");
+    c->admin_port = (uint16_t)get_uint("ADMIN_PORT", 0);
+    get_str(c->admin_passcode_hash, sizeof c->admin_passcode_hash,
+            "ADMIN_PASSCODE_HASH", "");
+    get_str(c->keys_file, sizeof c->keys_file, "KEYS_FILE", "api-keys.json");
     c->leaderboard_verify = get_uint("LEADERBOARD_VERIFY", 1);
 
     // secrets must exist and be long enough to be worth anything

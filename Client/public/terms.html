@@ -20,7 +20,13 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 <head>
 <meta charset="utf-8">
 <title>Parteria: Terms of Service</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- the phone apps show this page full screen: keep the text out of the notch, the colour goes to the edges -->
+<style>
+html { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); touch-action: manipulation; }
+/* iPhones zoom into a field whose text is smaller than 16px when it is tapped: on touch screens it is never smaller */
+@media (pointer: coarse) { input, select, textarea { font-size: 16px !important; } }
+</style>
 <meta name="description" content="Terms of Service of Parteria, the game at game.parshwa.blog.">
 <link href="/favicon.ico" rel="icon" sizes="any">
 <link href="/logo.png" rel="icon" type="image/png">

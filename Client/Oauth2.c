@@ -197,6 +197,10 @@ void rr_discord_oauth2_read_data(void *_this, void *_decoder) {
 // site (see public/index.html), which hands the code to /oauth/<state>, and
 // this window polls that for the code. The relay is what lets it work when the
 // game runs inside another site's iframe (CrazyGames).
+#ifdef RR_NATIVE
+// the app has no browser pop-up: linking an account is the account page (rr_auth_link_discord)
+void rr_discord_oauth2_link_account(void *captures) {}
+#else
 #ifdef PDEV
 void rr_discord_oauth2_link_account(void *captures) {
     EM_ASM({
@@ -306,6 +310,7 @@ void rr_discord_oauth2_link_account(void *captures) {
 }
 
 #endif
+#endif
 
 void rr_discord_oauth2_on_log_in(char *uuid, char *token, char *code, void *captures) {
     struct rr_game *this = captures;
@@ -330,6 +335,9 @@ void rr_discord_oauth2_on_log_in(char *uuid, char *token, char *code, void *capt
         rr_game_connect_socket(this);
 }
 
+#ifdef RR_NATIVE
+void rr_discord_oauth2_init(void *captures) {}
+#else
 void rr_discord_oauth2_init(void *captures) {
     EM_ASM({
         const url = new URL(window.location);
@@ -362,3 +370,4 @@ void rr_discord_oauth2_init(void *captures) {
         Module.oauthLogIn(uuid, token, code);
     }, captures);
 }
+#endif

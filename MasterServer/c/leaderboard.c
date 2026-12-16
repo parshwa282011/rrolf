@@ -59,9 +59,9 @@ static struct board const BOARDS[] = {
      "Ancient mobs killed"},
     {"rr_kills", "rysteria", "Mob kills", "", "int",
      "Mobs killed in Parteria"},
-    {"gardn_kills", "gardn", "Gardn kills", "", "int", "Kills in gardn"},
+    {"gardn_kills", "gardn", "Parshwaznia kills", "", "int", "Kills in Parshwaznia"},
     {"gardn_best_score", "gardn", "Highest score", "", "int",
-     "Best score of a gardn save"},
+     "Best score of a Parshwaznia save"},
     {"gardn_mythics", "gardn", "Mythics in saves", "", "int",
      "Mythic petals in all saves"},
     // minigames (MS_LB_MG_WINS + mode, MS_LB_MG_PLAYED + mode), only counted

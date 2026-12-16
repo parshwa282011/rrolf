@@ -86,6 +86,13 @@ on SIGTERM/SIGINT) the master runs `RESTART_COMMAND` once, with `{name}` replace
 the server is not connected again after `RESTART_WAIT_SECONDS` (default 90), it gives up; the next drop tries
 again. Empty `RESTART_COMMAND` = never. The log lines start with `[restart]`.
 
+**Game servers on demand.** With `ON_DEMAND_MAX` above 0 (`MAX_GAME_SERVERS` in `common.env`, 2 by default,
+0 = all of them always run) at most that many rrolf servers run at once. A client asks
+`GET /play?server=default|pvp|garden|mini` before it connects: `ready`, `starting` (the master runs
+`START_COMMAND`, the client asks again) or `full` with the ones that are on. A server stops itself after
+`IDLE_SHUTDOWN_SECONDS` (30) without players. Each takes at most 16 players. gardn needs none of this: its
+sandbox world is made when somebody first goes there and stops running after 30 seconds without players.
+
 ## Leaderboards
 
 `GET /leaderboard[?game=rysteria|gardn][&me=<uuid>]` (public, CORS allow-list) answers what the pages

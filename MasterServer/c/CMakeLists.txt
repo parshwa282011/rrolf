@@ -43,6 +43,8 @@ pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
 pkg_check_modules(OPENSSL REQUIRED IMPORTED_TARGET openssl)
 
 set(MS_SOURCES
+    admin.c
+    keys.c
     api.c
     auth.c
     config.c

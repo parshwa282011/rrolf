@@ -314,7 +314,7 @@ void ms_h_delete_start(struct ms_req *req, struct ms_res *res)
         cJSON_Delete(body);
         return;
     }
-    if (crypto_pwhash_str_verify(a.pw_hash, password, strlen(password)) != 0)
+    if (!ms_auth_verify_password(a.pw_hash, password))
     {
         ms_rl_add(lock_key, 900);
         ms_res_error(res, 401, "invalid_credentials", "Wrong password");
