@@ -189,6 +189,8 @@ int ms_config_from_env()
     get_str(c->admin_passcode_hash, sizeof c->admin_passcode_hash,
             "ADMIN_PASSCODE_HASH", "");
     get_str(c->keys_file, sizeof c->keys_file, "KEYS_FILE", "api-keys.json");
+    get_str(c->prefix_tablespaces, sizeof c->prefix_tablespaces,
+            "PREFIX_TABLESPACES", "");
     c->leaderboard_verify = get_uint("LEADERBOARD_VERIFY", 1);
 
     // secrets must exist and be long enough to be worth anything

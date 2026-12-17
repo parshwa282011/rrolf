@@ -1188,6 +1188,7 @@ void rr_game_websocket_on_event_function(enum rr_websocket_event_type type,
                 uint8_t dev_bits = proto_bug_read_uint8(&encoder, "is_dev");
                 this->is_dev = dev_bits & 1;
                 this->dev_account = dev_bits >> 1 & 1;
+                this->dev_temp = dev_bits >> 2 & 1;
             }
             this->kick_vote_pos = proto_bug_read_uint8(&encoder, "kick vote");
             for (uint32_t s = 0; s < RR_SQUAD_COUNT; ++s)
@@ -1429,6 +1430,35 @@ void rr_game_websocket_on_event_function(enum rr_websocket_event_type type,
         case rr_clientbound_squad_directory:
             read_squad_directory(this, &encoder);
             break;
+        case rr_clientbound_dev_players:
+        {
+            uint8_t count = proto_bug_read_uint8(&encoder, "count");
+            memset(this->dev_players.rows, 0, sizeof this->dev_players.rows);
+            uint8_t kept = 0;
+            for (uint8_t r = 0; r < count; ++r)
+            {
+                char name[25] = {0};
+                uint8_t client = proto_bug_read_uint8(&encoder, "client");
+                proto_bug_read_string(&encoder, name, 24, "name");
+                uint8_t flags = proto_bug_read_uint8(&encoder, "flags");
+                if (kept >= RR_DEV_PLAYER_ROWS)
+                    continue;
+                rr_filter_censor(name);
+                if (name[0] == 0)
+                    snprintf(name, sizeof name, "Guest %u", client);
+                this->dev_players.rows[kept].client = client;
+                this->dev_players.rows[kept].flags = flags;
+                snprintf(this->dev_players.rows[kept].name,
+                         sizeof this->dev_players.rows[kept].name, "%s%s", name,
+                         flags & 1 ? " (you)" : flags & 2 ? " [dev]" : flags & 4 ? " [temp]" : "");
+                snprintf(this->dev_players.rows[kept].button,
+                         sizeof this->dev_players.rows[kept].button, "%s",
+                         flags & 4 ? "Take back" : "Give dev");
+                ++kept;
+            }
+            this->dev_players.count = kept;
+            break;
+        }
         case rr_clientbound_leaderboard_update:
         {
             this->leaderboard_count =
@@ -1755,6 +1785,21 @@ void rr_game_tick(struct rr_game *this, float delta)
     rr_game_update_significant_rarity(this);
 
     rr_game_cache_data(this);
+
+    // the developer panel asks who is on the server now and then (a temporary developer cannot)
+    if (this->is_dev && !this->dev_temp && this->socket_ready &&
+        this->menu_open == rr_game_menu_dev_squad_panel)
+    {
+        double now_us = start.tv_sec * 1000000.0 + start.tv_usec;
+        if (now_us - this->dev_players.asked_us > 1500000)
+        {
+            this->dev_players.asked_us = now_us;
+            struct proto_bug list_request;
+            rr_dev_cheat_begin(this, &list_request, rr_dev_cheat_list_players);
+            rr_websocket_send(&this->socket,
+                              list_request.current - list_request.start);
+        }
+    }
 
     double time = start.tv_sec * 1000000 + start.tv_usec;
     rr_renderer_set_transform(this->renderer, 1, 0, 0, 0, 1, 0);
@@ -2238,6 +2283,8 @@ void rr_game_connect_socket(struct rr_game *this)
     this->socket_pending = 1;
     this->is_dev = 0;
     this->dev_account = 0;
+    this->dev_temp = 0;
+    memset(&this->dev_players, 0, sizeof this->dev_players);
     rr_ctf_client_reset(this);
     rr_snail_client_reset(this);
     memset(&this->crafting_data, 0, sizeof this->crafting_data);

@@ -514,4 +514,16 @@ int ms_gardn_backup_restore()
 void ms_gardn_backup_restore_at_start()
 {
     ms_gardn_backup_restore();
+    // and the same in the tables of every key that has a table prefix
+    char prefixes[8][MS_KEY_PREFIX_SIZE];
+    int n = ms_keys_prefixes(prefixes, 8);
+    for (int i = 0; i < n; ++i)
+    {
+        struct ms_db *view = ms_db_view(prefixes[i]);
+        if (view == NULL)
+            continue;
+        ms_db_tls = view;
+        ms_gardn_backup_restore();
+        ms_db_tls = NULL;
+    }
 }

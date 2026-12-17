@@ -31,7 +31,6 @@
 // what one address may ask of the routes a browser can reach, all together
 #define MS_PUBLIC_PER_MINUTE 60
 
-struct ms_db *MS_DB;
 
 enum route_kind
 {
@@ -411,16 +410,12 @@ void ms_route(struct ms_req *req, struct ms_res *res)
             ms_res_error(res, 403, "forbidden", NULL);
             return;
         }
-        if (scope != ms_scope_write && !route_only_reads(route))
-        {
-            ms_res_error(res, 403, "read_only_key", NULL);
-            return;
-        }
         req->test_key = scope == ms_scope_test;
+        req->key_prefix[0] = 0;
         if (req->test_key)
         {
             char id[MS_KEY_ID_SIZE];
-            ms_keys_check(req->server_secret, id);
+            ms_keys_check_ex(req->server_secret, id, req->key_prefix);
             snprintf(key, sizeof key, "testkey:%s", id);
             if (!ms_rl_hit(key, 600, 60))
             {
@@ -428,19 +423,45 @@ void ms_route(struct ms_req *req, struct ms_res *res)
                 return;
             }
         }
+        // a test key may only read, unless it has a table prefix: then it is a game of its own,
+        // and what it writes goes to its own tables (below), never to the main ones
+        if (scope != ms_scope_write && !route_only_reads(route) && req->key_prefix[0] == 0)
+        {
+            ms_res_error(res, 403, "read_only_key", NULL);
+            return;
+        }
+        if (req->key_prefix[0])
+        {
+            struct ms_db *view = ms_db_view(req->key_prefix);
+            if (view == NULL)
+            {
+                ms_res_error(res, 503, "unavailable", NULL);
+                return;
+            }
+            ms_db_tls = view;
+        }
         route->handler(req, res);
+        ms_db_tls = NULL;
         return;
     }
 
+    // The pages of test sites (other people's addresses) show the boards of the games: public
+    // numbers, read with GET, no login or cookie, so any page may read them
+    int open_read = req->origin[0] && strcmp(req->method, "GET") == 0 &&
+                    (strcmp(req->path, "/leaderboard") == 0 ||
+                     strcmp(req->path, "/stats/gardn") == 0);
     // Apple's form post comes from its own site and carries its origin
     if (req->origin[0] && strcmp(req->path, "/oauth/apple/callback") != 0)
     {
-        if (!ms_origin_allowed(req->origin))
+        if (open_read)
+            ms_strlcpy(res->allow_origin, "*", sizeof res->allow_origin);
+        else if (!ms_origin_allowed(req->origin))
         {
             ms_res_error(res, 403, "origin_not_allowed", NULL);
             return;
         }
-        apply_cors(req, res);
+        if (!open_read)
+            apply_cors(req, res);
     }
     snprintf(key, sizeof key, "gen:%s", req->ip);
     if (!ms_rl_hit(key, MS_PUBLIC_PER_MINUTE, 60))

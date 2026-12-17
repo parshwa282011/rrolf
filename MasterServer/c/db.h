@@ -160,6 +160,7 @@ struct ms_db
 {
     char const *name;
     void *ctx;
+    char prefix[17]; // "" = the main database, else the table prefix of this view
 
     // MS_DB_OK, MS_DB_CONFLICT_USERNAME, MS_DB_CONFLICT_EMAIL, MS_DB_ERROR
     int (*account_create)(struct ms_db *, struct ms_db_account const *);
@@ -273,8 +274,28 @@ struct ms_db
 struct ms_db *ms_db_open();
 void ms_db_close(struct ms_db *);
 
+// ---- views: the data of a key with a table prefix ----
+// The database the master itself uses is MS_DB_MAIN. A key with a table prefix (keys.h) gets a
+// "view" of it: the same accounts and links, read only, and tables of its own for everything
+// else (PREFIX_saves, PREFIX_players, ...), see db_postgres.c. MS_DB is what the code in this
+// thread is to use: the main database, unless ms_db_tls was set (ms_route does it for a request
+// of such a key, and the jobs of games.c for their connection's). Jobs start with it reset.
+extern struct ms_db *MS_DB_MAIN;
+extern __thread struct ms_db *ms_db_tls;
+#define MS_DB (ms_db_tls != NULL ? ms_db_tls : MS_DB_MAIN)
+// The view of `prefix` (normalised), made on first use, tables included. "" is the main database.
+// NULL when it cannot be made (the log says why)
+struct ms_db *ms_db_view(char const *prefix);
+// the prefix a view was made for, "" for the main database
+char const *ms_db_view_prefix(struct ms_db const *);
+void ms_db_views_close();
+
 // backend constructors (db_postgres.c / db_mongo.c)
 struct ms_db *ms_db_postgres_open();
+// the game tables named for a prefix: gardn.saves -> gardn."SEEKER_saves" (malloc'd). Exposed for tests
+char *ms_pg_rewrite_sql(char const *sql, char const *prefix);
+// a view with its own tables (see ms_db_view); `tablespace` "" = the default one
+struct ms_db *ms_db_postgres_view(char const *prefix, char const *tablespace);
 struct ms_db *ms_db_mongo_open();
 
 // helpers

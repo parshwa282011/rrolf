@@ -1,5 +1,6 @@
 #include "keys.h"
 
+#include <ctype.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <sodium.h>
@@ -19,6 +20,7 @@ struct key
     char name[48];
     char hash[crypto_hash_sha256_BYTES * 2 + 1];
     enum ms_scope scope;
+    char prefix[MS_KEY_PREFIX_SIZE]; // "" = none
     long long created, last_used;
     int revoked;
 };
@@ -44,6 +46,7 @@ static cJSON *key_json(struct key const *k, int with_hash)
                             k->scope == ms_scope_write  ? "write"
                             : k->scope == ms_scope_test ? "test"
                                                         : "read");
+    cJSON_AddStringToObject(o, "prefix", k->prefix);
     cJSON_AddNumberToObject(o, "created", (double)k->created);
     cJSON_AddNumberToObject(o, "last_used", (double)k->last_used);
     cJSON_AddBoolToObject(o, "revoked", k->revoked);
@@ -117,6 +120,11 @@ int ms_keys_load(char const *path)
         k->scope = strcmp(type, "write") == 0  ? ms_scope_write
                    : strcmp(type, "test") == 0 ? ms_scope_test
                                                : ms_scope_read;
+        // (a file from before the prefixes has none; one that is not valid is dropped)
+        char const *prefix = cJSON_GetStringValue(cJSON_GetObjectItem(o, "prefix"));
+        if (k->scope == ms_scope_test && prefix != NULL)
+            if (!ms_prefix_normalize(prefix, k->prefix))
+                k->prefix[0] = 0;
         cJSON *v = cJSON_GetObjectItem(o, "created");
         k->created = v ? (long long)v->valuedouble : 0;
         v = cJSON_GetObjectItem(o, "last_used");
@@ -130,8 +138,16 @@ int ms_keys_load(char const *path)
 
 enum ms_scope ms_keys_check(char const *secret, char id[MS_KEY_ID_SIZE])
 {
+    return ms_keys_check_ex(secret, id, NULL);
+}
+
+enum ms_scope ms_keys_check_ex(char const *secret, char id[MS_KEY_ID_SIZE],
+                               char prefix[MS_KEY_PREFIX_SIZE])
+{
     if (id != NULL)
         id[0] = 0;
+    if (prefix != NULL)
+        prefix[0] = 0;
     if (secret == NULL || strncmp(secret, "rys_", 4) != 0 || strlen(secret) < 40)
         return ms_scope_none;
     char hash[crypto_hash_sha256_BYTES * 2 + 1];
@@ -146,6 +162,8 @@ enum ms_scope ms_keys_check(char const *secret, char id[MS_KEY_ID_SIZE])
             keys[i].last_used = (long long)ms_now();
             if (id != NULL)
                 ms_strlcpy(id, keys[i].id, MS_KEY_ID_SIZE);
+            if (prefix != NULL)
+                ms_strlcpy(prefix, keys[i].prefix, MS_KEY_PREFIX_SIZE);
             break;
         }
     pthread_mutex_unlock(&lock);
@@ -163,9 +181,56 @@ int ms_keys_revoked(char const *id)
     return revoked;
 }
 
-int ms_keys_create(char const *name, enum ms_scope scope,
+int ms_prefix_normalize(char const *p, char out[MS_KEY_PREFIX_SIZE])
+{
+    out[0] = 0;
+    if (p == NULL || !isalpha((unsigned char)p[0]))
+        return 0;
+    size_t n = 0;
+    for (; p[n]; ++n)
+        if (n >= MS_KEY_PREFIX_SIZE - 1 || !isalnum((unsigned char)p[n]))
+            return 0;
+    for (size_t i = 0; i < n; ++i)
+        out[i] = (char)toupper((unsigned char)p[i]);
+    out[n] = 0;
+    return 1;
+}
+
+void ms_keys_prefix_of(char const *id, char prefix[MS_KEY_PREFIX_SIZE])
+{
+    prefix[0] = 0;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < key_count; ++i)
+        if (!keys[i].revoked && strcmp(keys[i].id, id) == 0)
+            ms_strlcpy(prefix, keys[i].prefix, MS_KEY_PREFIX_SIZE);
+    pthread_mutex_unlock(&lock);
+}
+
+int ms_keys_prefixes(char out[][MS_KEY_PREFIX_SIZE], int max)
+{
+    int n = 0;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < key_count; ++i)
+    {
+        if (keys[i].revoked || keys[i].prefix[0] == 0)
+            continue;
+        int seen = 0;
+        for (int j = 0; j < n; ++j)
+            seen |= strcmp(out[j], keys[i].prefix) == 0;
+        if (!seen && n < max)
+            ms_strlcpy(out[n++], keys[i].prefix, MS_KEY_PREFIX_SIZE);
+    }
+    pthread_mutex_unlock(&lock);
+    return n;
+}
+
+int ms_keys_create(char const *name, enum ms_scope scope, char const *prefix,
                    char secret[MS_KEY_SECRET_SIZE])
 {
+    if (prefix == NULL)
+        prefix = "";
+    if (prefix[0] != 0 && scope != ms_scope_test)
+        return -1;
     unsigned char raw[32], idraw[6];
     randombytes_buf(raw, sizeof raw);
     randombytes_buf(idraw, sizeof idraw);
@@ -192,6 +257,7 @@ int ms_keys_create(char const *name, enum ms_scope scope,
         ms_strlcpy(k->name, name, sizeof k->name);
         hash_of(secret, k->hash);
         k->scope = scope;
+        ms_strlcpy(k->prefix, prefix, sizeof k->prefix);
         k->created = (long long)ms_now();
         if (at == key_count)
             ++key_count;
@@ -200,6 +266,21 @@ int ms_keys_create(char const *name, enum ms_scope scope,
     pthread_mutex_unlock(&lock);
     sodium_memzero(raw, sizeof raw);
     sodium_memzero(hex, sizeof hex);
+    return rc;
+}
+
+int ms_keys_set_prefix(char const *id, char const *prefix)
+{
+    int rc = -1;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < key_count; ++i)
+        if (!keys[i].revoked && strcmp(keys[i].id, id) == 0 &&
+            keys[i].scope == ms_scope_test)
+        {
+            ms_strlcpy(keys[i].prefix, prefix, sizeof keys[i].prefix);
+            rc = save();
+        }
+    pthread_mutex_unlock(&lock);
     return rc;
 }
 

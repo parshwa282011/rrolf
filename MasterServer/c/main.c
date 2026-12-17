@@ -55,8 +55,8 @@ int main(int argc, char **argv)
     signal(SIGPIPE, SIG_IGN);
     ms_http_global_init();
 
-    MS_DB = ms_db_open();
-    if (MS_DB == NULL)
+    MS_DB_MAIN = ms_db_open();
+    if (MS_DB_MAIN == NULL)
     {
         ms_http_global_cleanup();
         return 1;
@@ -78,8 +78,9 @@ int main(int argc, char **argv)
     if (rc != 0)
         ms_jobs_shutdown();
 
-    ms_db_close(MS_DB);
-    MS_DB = NULL;
+    ms_db_views_close();
+    ms_db_close(MS_DB_MAIN);
+    MS_DB_MAIN = NULL;
     ms_http_global_cleanup();
     ms_log("main", "bye");
     return rc == 0 ? 0 : 1;

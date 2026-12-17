@@ -78,7 +78,10 @@ enum rr_clientbound_packet_header
     rr_clientbound_ctf_state,
     rr_clientbound_snail_state,
     // the squads of the other game servers, see Server/Server.c
-    rr_clientbound_squad_directory
+    rr_clientbound_squad_directory,
+    // the players of the server for a developer's panel (answer to rr_dev_cheat_list_players):
+    // u8 count, then for each u8 client, string name, u8 flags (1 you, 2 a developer, 4 temporary developer)
+    rr_clientbound_dev_players
 };
 
 // what a rr_serverbound_account_request asks the master server (through the
@@ -110,7 +113,12 @@ enum rr_dev_cheat_type
     rr_dev_cheat_snail_run,
     // PDEV builds only: does nothing but check the PIN every cheat carries, for
     // the dev panel's Unlock button. Answered with a rr_clientbound_account_reply
-    rr_dev_cheat_unlock
+    rr_dev_cheat_unlock,
+    // a developer asks who is on the server: answered with rr_clientbound_dev_players
+    rr_dev_cheat_list_players,
+    // u8 client (from that list), u8 1 give / 0 take back temporary developer tools. Kept in this
+    // server's memory only, until the player leaves; the master is not told
+    rr_dev_cheat_temp_dev
 };
 
 #define RR_MAX_HEALTH_FROM_LEVEL(biome, level)                                 \

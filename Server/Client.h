@@ -131,6 +131,11 @@ struct rr_server_client
     uint8_t dev_account : 1;
     uint8_t dev_wanted : 1;
     uint8_t dev : 1;
+    // a developer gave this player dev tools for as long as they stay on this server (dev is on
+    // as well). Nothing is told to the master. no_save: that happened in this session, so none of
+    // it is saved, even when the tools are taken back
+    uint8_t temp_dev : 1;
+    uint8_t no_save : 1;
     uint8_t in_squad : 1;
     uint8_t pending_kick : 1;
     uint8_t in_use : 1;

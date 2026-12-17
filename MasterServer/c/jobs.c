@@ -19,6 +19,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 
+#include "db.h"
 #include "util.h"
 
 struct job
@@ -75,7 +76,10 @@ static void *worker_main(void *unused)
         if (j == NULL)
             return NULL; // stopping and nothing left
 
+        // (a job that works for a key with a table prefix sets this itself, and the next must not inherit it)
+        ms_db_tls = NULL;
         j->run(j->arg);
+        ms_db_tls = NULL;
 
         pthread_mutex_lock(&lock);
         push(&done_head, &done_tail, j);

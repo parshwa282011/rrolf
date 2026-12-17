@@ -332,6 +332,120 @@ int main()
         CHECK(db->lb_apply_many(db, ops, 0) == MS_DB_OK);
     }
 
+    // ---- a view (a key with a table prefix): the accounts are the main ones and read only, the
+    // game tables are its own
+    if (MS_CONFIG.db_type == ms_db_type_postgres)
+    {
+        MS_DB_MAIN = db;
+        struct ms_db *v = ms_db_view("TESTPFX");
+        CHECK(v != NULL);
+        CHECK(ms_db_view("TESTPFX") == v);
+        CHECK(ms_db_view("") == db);
+        if (v != NULL)
+        {
+            CHECK(strcmp(ms_db_view_prefix(v), "TESTPFX") == 0);
+            // the accounts of the main tables can be read ...
+            struct ms_db_account seen;
+            CHECK(v->account_get(v, ms_db_by_uuid, a.uuid, NULL, &seen) == MS_DB_OK);
+            CHECK(strcmp(seen.username, name1) == 0);
+            // ... and nothing of them written
+            struct ms_db_account fresh;
+            char fresh_name[80];
+            snprintf(fresh_name, sizeof fresh_name, "ViewOnly_%s", suffix);
+            make_account(&fresh, fresh_name, "viewonly@example.com");
+            CHECK(v->account_create(v, &fresh) == MS_DB_ERROR);
+            CHECK(db->account_get(db, ms_db_by_uuid, fresh.uuid, NULL, &seen) == MS_DB_NOT_FOUND);
+            CHECK(v->account_set_last_login(v, a.uuid, 12345) == MS_DB_ERROR);
+            CHECK(v->account_set_username(v, a.uuid, "Hacked") == MS_DB_ERROR);
+            CHECK(v->account_delete(v, a.uuid) == MS_DB_ERROR);
+            CHECK(db->account_get(db, ms_db_by_uuid, a.uuid, NULL, &seen) == MS_DB_OK);
+            CHECK(strcmp(seen.username, name1) == 0 && seen.last_login_at != 12345);
+
+            // progress: its own
+            struct ms_db_parteria main_before, mine, back;
+            ms_db_parteria_init(&main_before);
+            CHECK(db->parteria_get(db, a.uuid, &main_before) == MS_DB_OK);
+            ms_db_parteria_init(&mine);
+            CHECK(v->parteria_get(v, a.uuid, &mine) == MS_DB_NOT_FOUND);
+            mine.xp = 777;
+            strcpy(mine.nickname, "ViewNick");
+            CHECK(v->parteria_put(v, a.uuid, &mine) == MS_DB_OK);
+            ms_db_parteria_init(&back);
+            CHECK(v->parteria_get(v, a.uuid, &back) == MS_DB_OK && back.xp == 777 &&
+                  strcmp(back.nickname, "ViewNick") == 0);
+            ms_db_parteria_free(&back);
+            ms_db_parteria_init(&back);
+            CHECK(db->parteria_get(db, a.uuid, &back) == MS_DB_OK);
+            CHECK(back.xp == main_before.xp && strcmp(back.nickname, main_before.nickname) == 0);
+            ms_db_parteria_free(&back);
+            struct ms_db_parteria_row row = {.v = &mine};
+            ms_strlcpy(row.uuid, b.uuid, sizeof row.uuid);
+            CHECK(v->parteria_put_many(v, &row, 1) == MS_DB_OK);
+            ms_db_parteria_init(&back);
+            CHECK(db->parteria_get(db, b.uuid, &back) != MS_DB_OK || back.xp != 777);
+            ms_db_parteria_free(&back);
+
+            // leaderboards
+            char vboard[40];
+            snprintf(vboard, sizeof vboard, "view_%s", suffix);
+            struct ms_db_lb_entry vtop[5];
+            CHECK(v->lb_apply(v, vboard, a.uuid, 42, ms_lb_set, "{\"name\":\"x\"}") == MS_DB_OK);
+            CHECK(db->lb_top(db, vboard, 5, vtop) == 0);
+            int vn = v->lb_top(v, vboard, 5, vtop);
+            CHECK(vn == 1 && vtop[0].score == 42);
+            if (vn > 0)
+                ms_db_lb_free(vtop, vn);
+            CHECK(v->lb_rank(v, vboard, a.uuid, &(double){0}, &(int64_t){0}) == MS_DB_OK);
+
+            // the other calls of the game servers, once each
+            struct ms_db_gsave vs = {.score = 5, .created_at = 50};
+            strcpy(vs.save_id, "vsave");
+            vs.loadout = strdup("[7,7]");
+            CHECK(v->gardn_apply(v, a.uuid, &vs, 1, NULL, 0) == MS_DB_OK);
+            free(vs.loadout);
+            struct ms_db_gsave took = {0};
+            CHECK(v->gardn_take(v, a.uuid, "vsave", &took) == MS_DB_OK && took.score == 5);
+            free(took.loadout);
+            CHECK(v->gardn_take(v, a.uuid, "vsave", &took) == MS_DB_NOT_FOUND);
+            CHECK(v->lb_submit(v, vboard, a.uuid, 50, "{}") == MS_DB_OK);
+            struct ms_db_lb_op vop = {.value = 60, .mode = ms_lb_max};
+            ms_strlcpy(vop.board, vboard, sizeof vop.board);
+            ms_strlcpy(vop.uuid, a.uuid, sizeof vop.uuid);
+            strcpy(vop.extra_json, "{}");
+            CHECK(v->lb_apply_many(v, &vop, 1) == MS_DB_OK);
+            CHECK(db->lb_top(db, vboard, 5, vtop) == 0); // still nothing in the main boards
+
+            // gardn: a crash backup becomes a save, in its own tables
+            struct ms_db_gsave before_main[MS_GARDN_MAX_SAVES], after_main[MS_GARDN_MAX_SAVES];
+            int main_saves = db->gardn_list(db, b.uuid, before_main, MS_GARDN_MAX_SAVES);
+            ms_db_gsave_free(before_main, main_saves);
+            struct ms_db_backup bk = {.score = 99, .loadout = strdup("[1,2,3]")};
+            ms_strlcpy(bk.uuid, b.uuid, sizeof bk.uuid);
+            CHECK(v->gardn_backup_replace(v, &bk, 1) == MS_DB_OK);
+            free(bk.loadout);
+            struct ms_db_backup moved[4];
+            CHECK(v->gardn_backup_restore(v, moved, 4) == 1);
+            struct ms_db_gsave mine_saves[MS_GARDN_MAX_SAVES];
+            int mn = v->gardn_list(v, b.uuid, mine_saves, MS_GARDN_MAX_SAVES);
+            CHECK(mn == 1 && mine_saves[0].score == 99);
+            ms_db_gsave_free(mine_saves, mn);
+            int main_after = db->gardn_list(db, b.uuid, after_main, MS_GARDN_MAX_SAVES);
+            CHECK(main_after == main_saves);
+            ms_db_gsave_free(after_main, main_after);
+
+            // the tables really are named with the prefix, and an account that goes takes its rows
+            CHECK(v->ping(v) == MS_DB_OK);
+            CHECK(db->account_delete(db, b.uuid) == MS_DB_OK);
+            ms_db_parteria_init(&back);
+            CHECK(v->parteria_get(v, b.uuid, &back) == MS_DB_NOT_FOUND);
+            ms_db_parteria_free(&back);
+            CHECK(v->gardn_list(v, b.uuid, mine_saves, MS_GARDN_MAX_SAVES) == 0);
+            ms_db_parteria_free(&mine);
+            ms_db_parteria_free(&main_before);
+        }
+        ms_db_views_close();
+    }
+
     ms_db_close(db);
     if (failures)
     {

@@ -5,8 +5,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "config.h"
+#include "db.h"
+#include "keys.h"
 #include "proto.h"
 #include "tokens.h"
 #include "util.h"
@@ -199,10 +202,129 @@ static void test_tokens()
     CHECK(ms_token_check_test(tt, uuid, pw_hash, key, 999) != ms_token_ok);
 }
 
+static void test_prefix()
+{
+    char out[MS_KEY_PREFIX_SIZE];
+    CHECK(ms_prefix_normalize("seeker", out) && strcmp(out, "SEEKER") == 0);
+    CHECK(ms_prefix_normalize("Seeker2", out) && strcmp(out, "SEEKER2") == 0);
+    CHECK(ms_prefix_normalize("a", out));
+    CHECK(ms_prefix_normalize("abcdefghijklmnop", out)); // 16
+    CHECK(!ms_prefix_normalize("abcdefghijklmnopq", out)); // 17
+    CHECK(!ms_prefix_normalize("", out));
+    CHECK(!ms_prefix_normalize(NULL, out));
+    CHECK(!ms_prefix_normalize("2seeker", out));
+    CHECK(!ms_prefix_normalize("see ker", out));
+    CHECK(!ms_prefix_normalize("see_ker", out));
+    CHECK(!ms_prefix_normalize("a\"b", out));
+    CHECK(!ms_prefix_normalize("a;drop", out));
+    CHECK(!ms_prefix_normalize("a.b", out));
+
+    // the names of the game tables, and nothing else
+    char *q = ms_pg_rewrite_sql("SELECT * FROM gardn.saves WHERE uuid = $1", "SEEKER");
+    CHECK(strcmp(q, "SELECT * FROM gardn.\"SEEKER_saves\" WHERE uuid = $1") == 0);
+    free(q);
+    q = ms_pg_rewrite_sql("INSERT INTO rysteria.players (uuid) VALUES ($1)"
+                          " ON CONFLICT (uuid) DO UPDATE SET xp = 1", "X");
+    CHECK(strstr(q, "rysteria.\"X_players\" (uuid)") != NULL);
+    free(q);
+    q = ms_pg_rewrite_sql("SELECT a.uuid FROM accounts.accounts a JOIN leaderboards.entries e"
+                          " ON e.uuid = a.uuid, gardn.crash_backups", "SEEKER");
+    CHECK(strstr(q, "accounts.accounts a") != NULL); // shared
+    CHECK(strstr(q, "leaderboards.\"SEEKER_entries\" e") != NULL);
+    CHECK(strstr(q, "gardn.\"SEEKER_crash_backups\"") != NULL);
+    CHECK(strstr(q, "gardn.crash_backups") == NULL);
+    free(q);
+    // longer names, other schemas and the account tables are left alone
+    q = ms_pg_rewrite_sql("gardn.saves_old x.gardn.saves xgardn.saves accounts.links gardn.savesx", "S");
+    CHECK(strcmp(q, "gardn.saves_old x.gardn.saves xgardn.saves accounts.links gardn.savesx") == 0);
+    free(q);
+    // a column named through the table
+    q = ms_pg_rewrite_sql("DO UPDATE SET score = GREATEST(leaderboards.entries.score, EXCLUDED.score)"
+                          " WHERE gardn.crash_backups.updated_at < 5", "SEEKER");
+    CHECK(strstr(q, "GREATEST(leaderboards.\"SEEKER_entries\".score,") != NULL);
+    CHECK(strstr(q, "gardn.\"SEEKER_crash_backups\".updated_at") != NULL);
+    free(q);
+    // twice in one statement
+    q = ms_pg_rewrite_sql("FROM gardn.saves a, gardn.saves b", "S");
+    CHECK(strcmp(q, "FROM gardn.\"S_saves\" a, gardn.\"S_saves\" b") == 0);
+    free(q);
+    // a long statement
+    char long_sql[4000] = "";
+    for (int i = 0; i < 100; ++i)
+        strcat(long_sql, "SELECT 1 FROM gardn.saves; ");
+    q = ms_pg_rewrite_sql(long_sql, "SEEKER");
+    CHECK(strstr(q, "gardn.saves") == NULL && strlen(q) > strlen(long_sql));
+    free(q);
+}
+
+static void test_key_prefixes()
+{
+    char path[] = "/tmp/ms-keys-test-XXXXXX";
+    int fd = mkstemp(path);
+    CHECK(fd >= 0);
+    close(fd);
+    unlink(path);
+    CHECK(ms_keys_load(path) == 0);
+    char a[MS_KEY_SECRET_SIZE], b[MS_KEY_SECRET_SIZE], c[MS_KEY_SECRET_SIZE];
+    CHECK(ms_keys_create("plain-test", ms_scope_test, "", a) == 0);
+    CHECK(ms_keys_create("seeker", ms_scope_test, "SEEKER", b) == 0);
+    // only a test key may have a prefix
+    CHECK(ms_keys_create("bad", ms_scope_write, "SEEKER", c) != 0);
+    CHECK(ms_keys_create("bad", ms_scope_read, "SEEKER", c) != 0);
+    CHECK(ms_keys_create("writer", ms_scope_write, "", c) == 0);
+
+    char id[MS_KEY_ID_SIZE], prefix[MS_KEY_PREFIX_SIZE];
+    CHECK(ms_keys_check_ex(a, id, prefix) == ms_scope_test && prefix[0] == 0);
+    CHECK(ms_keys_check_ex(b, id, prefix) == ms_scope_test && strcmp(prefix, "SEEKER") == 0);
+    CHECK(ms_keys_check_ex(c, id, prefix) == ms_scope_write && prefix[0] == 0);
+    CHECK(ms_keys_check_ex("rys_t_nope", id, prefix) == ms_scope_none && prefix[0] == 0);
+    char seeker_id[MS_KEY_ID_SIZE], got[MS_KEY_PREFIX_SIZE];
+    ms_keys_check_ex(b, seeker_id, NULL);
+    ms_keys_prefix_of(seeker_id, got);
+    CHECK(strcmp(got, "SEEKER") == 0);
+
+    // the prefix of a key is changed on a test key only, and survives a restart
+    char plain_id[MS_KEY_ID_SIZE], writer_id[MS_KEY_ID_SIZE];
+    ms_keys_check_ex(a, plain_id, NULL);
+    ms_keys_check_ex(c, writer_id, NULL);
+    CHECK(ms_keys_set_prefix(writer_id, "X") != 0);
+    CHECK(ms_keys_set_prefix("nosuchkey000", "X") != 0);
+    CHECK(ms_keys_set_prefix(plain_id, "OTHER") == 0);
+    CHECK(ms_keys_load(path) == 0);
+    CHECK(ms_keys_check_ex(a, id, prefix) == ms_scope_test && strcmp(prefix, "OTHER") == 0);
+    CHECK(ms_keys_check_ex(b, id, prefix) == ms_scope_test && strcmp(prefix, "SEEKER") == 0);
+    char list[4][MS_KEY_PREFIX_SIZE];
+    CHECK(ms_keys_prefixes(list, 4) == 2);
+    // taking it away, and revoking
+    CHECK(ms_keys_set_prefix(plain_id, "") == 0);
+    CHECK(ms_keys_check_ex(a, id, prefix) == ms_scope_test && prefix[0] == 0);
+    CHECK(ms_keys_prefixes(list, 4) == 1 && strcmp(list[0], "SEEKER") == 0);
+    CHECK(ms_keys_revoke(seeker_id) == 0);
+    CHECK(ms_keys_check_ex(b, id, prefix) == ms_scope_none);
+    CHECK(ms_keys_prefixes(list, 4) == 0);
+    // a file from before the prefixes reads as "none"; a bad prefix in a file is dropped
+    FILE *f = fopen(path, "w");
+    fputs("[{\"id\":\"aaaaaaaaaaaa\",\"name\":\"old\",\"type\":\"test\",\"hash\":\"00\"},"
+          "{\"id\":\"bbbbbbbbbbbb\",\"name\":\"bad\",\"type\":\"test\",\"hash\":\"01\","
+          "\"prefix\":\"x\\\"y\"}]", f);
+    fclose(f);
+    CHECK(ms_keys_load(path) == 0);
+    ms_keys_prefix_of("aaaaaaaaaaaa", got);
+    CHECK(got[0] == 0);
+    ms_keys_prefix_of("bbbbbbbbbbbb", got);
+    CHECK(got[0] == 0);
+    unlink(path);
+    char np[600];
+    snprintf(np, sizeof np, "%s.new", path);
+    unlink(np);
+}
+
 int main()
 {
     if (sodium_init() < 0)
         return 2;
+    test_prefix();
+    test_key_prefixes();
     test_encoding();
     test_proto();
     test_tokens();

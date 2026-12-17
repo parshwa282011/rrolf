@@ -15,10 +15,109 @@
 
 #include "db.h"
 
+#include <ctype.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "config.h"
+
+struct ms_db *MS_DB_MAIN;
+__thread struct ms_db *ms_db_tls;
+
+#define MAX_VIEWS 8
+static struct
+{
+    char prefix[17];
+    struct ms_db *db;
+} views[MAX_VIEWS];
+static pthread_mutex_t views_lock = PTHREAD_MUTEX_INITIALIZER;
+
+// the tablespace the tables of a prefix are made in: PREFIX_TABLESPACES="SEEKER:seeker_data,OTHER:x"
+static void tablespace_of(char const *prefix, char *out, size_t size)
+{
+    out[0] = 0;
+    char const *p = MS_CONFIG.prefix_tablespaces;
+    size_t n = strlen(prefix);
+    while (*p)
+    {
+        while (*p == ' ' || *p == ',')
+            ++p;
+        char const *colon = strchr(p, ':');
+        char const *end = p + strcspn(p, ", ");
+        if (colon != NULL && colon < end && (size_t)(colon - p) == n &&
+            strncasecmp(p, prefix, n) == 0)
+        {
+            size_t len = (size_t)(end - colon - 1);
+            // (a tablespace name is used in SQL: only the plain ones)
+            for (size_t i = 0; i < len; ++i)
+                if (!isalnum((unsigned char)colon[1 + i]) && colon[1 + i] != '_')
+                    return;
+            if (len < size)
+            {
+                memcpy(out, colon + 1, len);
+                out[len] = 0;
+            }
+            return;
+        }
+        p = end;
+    }
+}
+
+struct ms_db *ms_db_view(char const *prefix)
+{
+    if (prefix == NULL || prefix[0] == 0)
+        return MS_DB_MAIN;
+    struct ms_db *found = NULL;
+    pthread_mutex_lock(&views_lock);
+    for (int i = 0; i < MAX_VIEWS && found == NULL; ++i)
+        if (views[i].db != NULL && strcmp(views[i].prefix, prefix) == 0)
+            found = views[i].db;
+    if (found == NULL)
+    {
+        int at = -1;
+        for (int i = 0; i < MAX_VIEWS && at < 0; ++i)
+            if (views[i].db == NULL)
+                at = i;
+        if (at < 0)
+            ms_log("db", "too many table prefixes in use (%d)", MAX_VIEWS);
+        else if (MS_CONFIG.db_type != ms_db_type_postgres)
+            ms_log("db", "a table prefix needs PostgreSQL");
+        else
+        {
+#ifdef MS_WITH_POSTGRES
+            char tablespace[64];
+            tablespace_of(prefix, tablespace, sizeof tablespace);
+            found = ms_db_postgres_view(prefix, tablespace);
+#endif
+            if (found != NULL)
+            {
+                ms_strlcpy(views[at].prefix, prefix, sizeof views[at].prefix);
+                views[at].db = found;
+            }
+        }
+    }
+    pthread_mutex_unlock(&views_lock);
+    return found;
+}
+
+char const *ms_db_view_prefix(struct ms_db const *db)
+{
+    return db == NULL ? "" : db->prefix;
+}
+
+void ms_db_views_close()
+{
+    pthread_mutex_lock(&views_lock);
+    for (int i = 0; i < MAX_VIEWS; ++i)
+        if (views[i].db != NULL)
+        {
+            views[i].db->close(views[i].db);
+            views[i].db = NULL;
+        }
+    pthread_mutex_unlock(&views_lock);
+}
 
 struct ms_db *ms_db_open()
 {

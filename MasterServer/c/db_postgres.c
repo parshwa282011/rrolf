@@ -30,6 +30,7 @@
 
 struct pg
 {
+    char prefix[17]; // "" = the main tables; else the table prefix of a view (ms_db_postgres_view)
     PGconn **conns;
     int *busy;
     int count;
@@ -65,10 +66,62 @@ static void release(struct pg *pg, int slot)
     pthread_mutex_unlock(&pg->lock);
 }
 
-static PGresult *run(PGconn *c, char const *sql, int n,
+// The game tables a view keeps of its own. Everything else (accounts, links) is shared.
+static struct
+{
+    char const *full, *schema, *table;
+} const OWN_TABLES[] = {
+    {"gardn.saves", "gardn", "saves"},
+    {"gardn.crash_backups", "gardn", "crash_backups"},
+    {"rysteria.players", "rysteria", "players"},
+    {"leaderboards.entries", "leaderboards", "entries"},
+};
+
+static int ident_char(int ch) { return isalnum(ch) || ch == '_' || ch == '.'; }
+
+// Turns the names of the game tables in `sql` into the ones of a prefix: gardn.saves ->
+// gardn."SEEKER_saves". A name that is part of a longer one is left alone. malloc'd. The prefix
+// is only letters and digits (keys.h), so quoting it is all that is needed
+char *ms_pg_rewrite_sql(char const *sql, char const *prefix)
+{
+    size_t cap = strlen(sql) * 2 + 256, o = 0;
+    char *out = malloc(cap);
+    for (size_t i = 0; sql[i];)
+    {
+        int hit = -1;
+        if (i == 0 || !ident_char((unsigned char)sql[i - 1]))
+            for (size_t t = 0; t < sizeof OWN_TABLES / sizeof *OWN_TABLES && hit < 0; ++t)
+            {
+                size_t len = strlen(OWN_TABLES[t].full);
+                // (gardn.saves.uuid names a column of the table: that one is the table too)
+                if (strncmp(sql + i, OWN_TABLES[t].full, len) == 0 &&
+                    !isalnum((unsigned char)sql[i + len]) && sql[i + len] != '_')
+                    hit = (int)t;
+            }
+        if (o + 128 + strlen(prefix) >= cap)
+            out = realloc(out, cap *= 2);
+        if (hit >= 0)
+        {
+            o += (size_t)snprintf(out + o, cap - o, "%s.\"%s_%s\"",
+                                  OWN_TABLES[hit].schema, prefix, OWN_TABLES[hit].table);
+            i += strlen(OWN_TABLES[hit].full);
+        }
+        else
+            out[o++] = sql[i++];
+    }
+    out[o] = 0;
+    return out;
+}
+
+static PGresult *run(struct pg *pg, PGconn *c, char const *sql, int n,
                      char const *const *params)
 {
-    return PQexecParams(c, sql, n, NULL, params, NULL, NULL, 0);
+    if (pg->prefix[0] == 0)
+        return PQexecParams(c, sql, n, NULL, params, NULL, NULL, 0);
+    char *own = ms_pg_rewrite_sql(sql, pg->prefix);
+    PGresult *r = PQexecParams(c, own, n, NULL, params, NULL, NULL, 0);
+    free(own);
+    return r;
 }
 
 static int is_command_ok(PGresult *r)
@@ -206,7 +259,7 @@ static int pg_account_create(struct ms_db *db, struct ms_db_account const *a)
                             key,
                             a->is_dev ? "true" : "false",
                             created};
-    PGresult *r = run(c,
+    PGresult *r = run(pg, c,
                       "INSERT INTO accounts.accounts (uuid, username,"
                       " username_lower, email, email_lower, email_verified,"
                       " pw_hash, token_key, is_dev, created_at)"
@@ -267,7 +320,7 @@ static int pg_account_get(struct ms_db *db, enum ms_db_account_key key,
     }
     int slot;
     PGconn *c = acquire(pg, &slot);
-    PGresult *r = run(c, sql, n, params);
+    PGresult *r = run(pg, c, sql, n, params);
     int result;
     if (PQresultStatus(r) != PGRES_TUPLES_OK)
         result = log_failure("account_get", r);
@@ -289,7 +342,7 @@ static int pg_simple(struct ms_db *db, char const *what, char const *sql,
     struct pg *pg = db->ctx;
     int slot;
     PGconn *c = acquire(pg, &slot);
-    PGresult *r = run(c, sql, n, params);
+    PGresult *r = run(pg, c, sql, n, params);
     int result = is_command_ok(r) ? MS_DB_OK : log_failure(what, r);
     PQclear(r);
     release(pg, slot);
@@ -339,7 +392,7 @@ static int pg_account_set_email(struct ms_db *db, char const *uuid,
     char lower[sizeof((struct ms_db_account *)0)->email];
     ms_str_lower(lower, email, sizeof lower);
     char const *params[] = {uuid, email, lower};
-    PGresult *r = run(c,
+    PGresult *r = run(pg, c,
                       "UPDATE accounts.accounts SET email = $2,"
                       " email_lower = $3, email_verified = false"
                       " WHERE uuid = $1",
@@ -365,7 +418,7 @@ static int pg_account_set_username(struct ms_db *db, char const *uuid,
     char lower[sizeof((struct ms_db_account *)0)->username];
     ms_str_lower(lower, username, sizeof lower);
     char const *params[] = {uuid, username, lower};
-    PGresult *r = run(c,
+    PGresult *r = run(pg, c,
                       "UPDATE accounts.accounts SET username = $2,"
                       " username_lower = $3 WHERE uuid = $1",
                       3, params);
@@ -392,7 +445,7 @@ static int pg_link_put(struct ms_db *db, char const *uuid,
     char const *params[] = {uuid,           l->provider,     l->provider_user_id,
                             l->provider_email, l->display_name, linked,
                             l->token};
-    PGresult *r = run(c,
+    PGresult *r = run(pg, c,
                       "INSERT INTO accounts.links (uuid, provider,"
                       " provider_user_id, provider_email, display_name,"
                       " linked_at, provider_token) VALUES ($1,$2,$3,$4,$5,$6,$7)"
@@ -440,7 +493,7 @@ static int pg_links_get(struct ms_db *db, char const *uuid,
     int slot;
     PGconn *c = acquire(pg, &slot);
     char const *params[] = {uuid};
-    PGresult *r = run(c,
+    PGresult *r = run(pg, c,
                       "SELECT provider, provider_user_id, provider_email,"
                       " display_name, linked_at, provider_token FROM accounts.links"
                       " WHERE uuid = $1 ORDER BY provider",
@@ -481,7 +534,7 @@ static int pg_parteria_get(struct ms_db *db, char const *uuid,
     int slot;
     PGconn *c = acquire(pg, &slot);
     char const *params[] = {uuid};
-    PGresult *r = run(c,
+    PGresult *r = run(pg, c,
                       "SELECT xp, checkpoint, pvp_points, petals::text,"
                       " failed_crafts::text, mob_kills::text, loadout::text,"
                       " nickname FROM rysteria.players WHERE uuid = $1",
@@ -548,7 +601,7 @@ static int pg_gardn_list(struct ms_db *db, char const *uuid,
     int slot;
     PGconn *c = acquire(pg, &slot);
     char const *params[] = {uuid};
-    PGresult *r = run(c,
+    PGresult *r = run(pg, c,
                       "SELECT save_id, score, loadout::text, created_at"
                       " FROM gardn.saves WHERE uuid = $1"
                       " ORDER BY created_at DESC, save_id",
@@ -584,7 +637,7 @@ static int pg_gardn_take(struct ms_db *db, char const *uuid, char const *save_id
     int slot;
     PGconn *c = acquire(pg, &slot);
     char const *params[] = {uuid, save_id};
-    PGresult *r = run(c,
+    PGresult *r = run(pg, c,
                       "DELETE FROM gardn.saves WHERE uuid = $1 AND save_id = $2"
                       " RETURNING save_id, score, loadout::text, created_at",
                       2, params);
@@ -628,7 +681,7 @@ static int pg_gardn_apply(struct ms_db *db, char const *uuid,
                 add[i].created_at ? add[i].created_at : ms_now());
         char const *params[] = {uuid, add[i].save_id, score, add[i].loadout,
                                 created};
-        r = run(c,
+        r = run(pg, c,
                 "INSERT INTO gardn.saves (uuid, save_id, score, loadout,"
                 " created_at) VALUES ($1,$2,$3::bigint,$4::jsonb,$5::bigint)"
                 " ON CONFLICT (uuid, save_id) DO UPDATE SET"
@@ -641,7 +694,7 @@ static int pg_gardn_apply(struct ms_db *db, char const *uuid,
     for (int i = 0; result == MS_DB_OK && i < remove_count; ++i)
     {
         char const *params[] = {uuid, remove[i]};
-        r = run(c, "DELETE FROM gardn.saves WHERE uuid = $1 AND save_id = $2",
+        r = run(pg, c, "DELETE FROM gardn.saves WHERE uuid = $1 AND save_id = $2",
                 2, params);
         if (!is_command_ok(r))
             result = log_failure("gardn_apply delete", r);
@@ -652,7 +705,7 @@ static int pg_gardn_apply(struct ms_db *db, char const *uuid,
         char limit[16];
         snprintf(limit, sizeof limit, "%d", MS_GARDN_MAX_SAVES);
         char const *params[] = {uuid, limit};
-        r = run(c,
+        r = run(pg, c,
                 "DELETE FROM gardn.saves WHERE uuid = $1 AND save_id NOT IN"
                 " (SELECT save_id FROM gardn.saves WHERE uuid = $1"
                 "  ORDER BY created_at DESC, save_id LIMIT $2::int)",
@@ -689,7 +742,7 @@ static int pg_gardn_backup_replace(struct ms_db *db,
         char const *params[] = {in[i].uuid, score, in[i].loadout, now};
         // written only when it changed, so that the same row is not written every
         // 30 seconds; an account that is gone is skipped
-        r = run(c,
+        r = run(pg, c,
                 "INSERT INTO gardn.crash_backups (uuid, score, loadout,"
                 " updated_at) SELECT $1::text, $2::bigint, $3::jsonb,"
                 " $4::bigint WHERE EXISTS (SELECT 1 FROM accounts.accounts"
@@ -708,7 +761,7 @@ static int pg_gardn_backup_replace(struct ms_db *db,
         // everyone who was not reported this time has left (or the gardn
         // server stopped seeing them): off the table
         if (count == 0)
-            r = run(c, "DELETE FROM gardn.crash_backups", 0, NULL);
+            r = run(pg, c, "DELETE FROM gardn.crash_backups", 0, NULL);
         else
         {
             size_t size = (size_t)count * (MS_UUID_SIZE + 3) + 3;
@@ -721,7 +774,7 @@ static int pg_gardn_backup_replace(struct ms_db *db,
             list[at++] = '}';
             list[at] = 0;
             char const *params[] = {list};
-            r = run(c,
+            r = run(pg, c,
                     "DELETE FROM gardn.crash_backups WHERE uuid <> ALL($1::text[])",
                     1, params);
             free(list);
@@ -756,7 +809,7 @@ static int pg_gardn_backup_restore(struct ms_db *db, struct ms_db_backup *out,
     {
         char const *params[] = {now};
         // one statement: the rows leave the backups and arrive as saves together
-        r = run(c,
+        r = run(pg, c,
                 "WITH moved AS (DELETE FROM gardn.crash_backups"
                 " RETURNING uuid, score, loadout),"
                 " ins AS (INSERT INTO gardn.saves (uuid, save_id, score,"
@@ -787,7 +840,7 @@ static int pg_gardn_backup_restore(struct ms_db *db, struct ms_db_backup *out,
         char limit[16];
         snprintf(limit, sizeof limit, "%d", MS_GARDN_MAX_SAVES);
         char const *params[] = {out[i].uuid, limit};
-        r = run(c,
+        r = run(pg, c,
                 "DELETE FROM gardn.saves WHERE uuid = $1 AND save_id NOT IN"
                 " (SELECT save_id FROM gardn.saves WHERE uuid = $1"
                 "  ORDER BY created_at DESC, save_id LIMIT $2::int)",
@@ -833,7 +886,7 @@ static int pg_lb_top(struct ms_db *db, char const *board, int limit,
     char lim[16];
     snprintf(lim, sizeof lim, "%d", limit);
     char const *params[] = {board, lim};
-    PGresult *r = run(c,
+    PGresult *r = run(pg, c,
                       "SELECT uuid, score, extra::text FROM"
                       " leaderboards.entries WHERE board = $1 AND score > 0"
                       " ORDER BY score DESC, updated_at ASC, uuid ASC"
@@ -868,7 +921,7 @@ static int pg_gardn_petal_stats(struct ms_db *db, struct ms_db_petal_stat *out,
     int slot;
     PGconn *c = acquire(pg, &slot);
     int result;
-    PGresult *r = run(c,
+    PGresult *r = run(pg, c,
                       "SELECT count(*), count(DISTINCT uuid) FROM gardn.saves",
                       0, NULL);
     if (PQresultStatus(r) != PGRES_TUPLES_OK)
@@ -881,7 +934,7 @@ static int pg_gardn_petal_stats(struct ms_db *db, struct ms_db_petal_stat *out,
         char lim[16];
         snprintf(lim, sizeof lim, "%d", max);
         char const *params[] = {lim};
-        r = run(c,
+        r = run(pg, c,
                 "SELECT e.v::int, count(*), count(DISTINCT (s.uuid, s.save_id))"
                 " FROM gardn.saves s,"
                 " LATERAL jsonb_array_elements_text(s.loadout) AS e(v)"
@@ -1077,7 +1130,7 @@ static int pg_lb_rank(struct ms_db *db, char const *board, char const *uuid,
     PGconn *c = acquire(pg, &slot);
     char const *params[] = {board, uuid};
     PGresult *r = run(
-        c,
+        pg, c,
         "SELECT e.score, (SELECT count(*) FROM leaderboards.entries o"
         " WHERE o.board = e.board AND o.score > 0 AND (o.score > e.score OR"
         " (o.score = e.score AND (o.updated_at < e.updated_at OR"
@@ -1111,7 +1164,7 @@ static int pg_account_page(struct ms_db *db, int offset, int limit,
     snprintf(off, sizeof off, "%d", offset);
     snprintf(lim, sizeof lim, "%d", limit);
     char const *params[] = {lim, off};
-    PGresult *r = run(c,
+    PGresult *r = run(pg, c,
                       "SELECT uuid, username, is_dev FROM accounts.accounts"
                       " ORDER BY uuid LIMIT $1::int OFFSET $2::int",
                       2, params);
@@ -1158,7 +1211,7 @@ static int pg_account_search(struct ms_db *db, char const *prefix, int limit,
     char lim[16];
     snprintf(lim, sizeof lim, "%d", limit);
     char const *params[] = {pattern, lim};
-    PGresult *r = run(c,
+    PGresult *r = run(pg, c,
                       "SELECT uuid, username, is_dev FROM accounts.accounts"
                       " WHERE username_lower LIKE $1 AND NOT is_dev"
                       " ORDER BY username_lower LIMIT $2::int",
@@ -1197,6 +1250,44 @@ static void pg_close(struct ms_db *db)
     free(pg->busy);
     free(pg);
     free(db);
+}
+
+static struct ms_db *make_db(struct pg *pg)
+{
+    struct ms_db *db = calloc(1, sizeof *db);
+    db->name = "postgres";
+    db->ctx = pg;
+    ms_strlcpy(db->prefix, pg->prefix, sizeof db->prefix);
+    db->account_create = pg_account_create;
+    db->account_get = pg_account_get;
+    db->account_set_credentials = pg_account_set_credentials;
+    db->account_set_last_login = pg_account_set_last_login;
+    db->account_set_email_verified = pg_account_set_email_verified;
+    db->account_set_email = pg_account_set_email;
+    db->account_set_username = pg_account_set_username;
+    db->link_put = pg_link_put;
+    db->link_delete = pg_link_delete;
+    db->account_delete = pg_account_delete;
+    db->links_get = pg_links_get;
+    db->parteria_get = pg_parteria_get;
+    db->parteria_put = pg_parteria_put;
+    db->parteria_put_many = pg_parteria_put_many;
+    db->gardn_list = pg_gardn_list;
+    db->gardn_apply = pg_gardn_apply;
+    db->gardn_take = pg_gardn_take;
+    db->gardn_backup_replace = pg_gardn_backup_replace;
+    db->gardn_backup_restore = pg_gardn_backup_restore;
+    db->lb_submit = pg_lb_submit;
+    db->lb_top = pg_lb_top;
+    db->lb_apply = pg_lb_apply;
+    db->lb_apply_many = pg_lb_apply_many;
+    db->lb_rank = pg_lb_rank;
+    db->gardn_petal_stats = pg_gardn_petal_stats;
+    db->account_page = pg_account_page;
+    db->account_search = pg_account_search;
+    db->ping = pg_ping;
+    db->close = pg_close;
+    return db;
 }
 
 struct ms_db *ms_db_postgres_open()
@@ -1246,40 +1337,153 @@ struct ms_db *ms_db_postgres_open()
         return NULL;
     }
 
-    struct ms_db *db = calloc(1, sizeof *db);
-    db->name = "postgres";
-    db->ctx = pg;
-    db->account_create = pg_account_create;
-    db->account_get = pg_account_get;
-    db->account_set_credentials = pg_account_set_credentials;
-    db->account_set_last_login = pg_account_set_last_login;
-    db->account_set_email_verified = pg_account_set_email_verified;
-    db->account_set_email = pg_account_set_email;
-    db->account_set_username = pg_account_set_username;
-    db->link_put = pg_link_put;
-    db->link_delete = pg_link_delete;
-    db->account_delete = pg_account_delete;
-    db->links_get = pg_links_get;
-    db->parteria_get = pg_parteria_get;
-    db->parteria_put = pg_parteria_put;
-    db->parteria_put_many = pg_parteria_put_many;
-    db->gardn_list = pg_gardn_list;
-    db->gardn_apply = pg_gardn_apply;
-    db->gardn_take = pg_gardn_take;
-    db->gardn_backup_replace = pg_gardn_backup_replace;
-    db->gardn_backup_restore = pg_gardn_backup_restore;
-    db->lb_submit = pg_lb_submit;
-    db->lb_top = pg_lb_top;
-    db->lb_apply = pg_lb_apply;
-    db->lb_apply_many = pg_lb_apply_many;
-    db->lb_rank = pg_lb_rank;
-    db->gardn_petal_stats = pg_gardn_petal_stats;
-    db->account_page = pg_account_page;
-    db->account_search = pg_account_search;
-    db->ping = pg_ping;
-    db->close = pg_close;
+    struct ms_db *db = make_db(pg);
     ms_log("db", "postgres ready (%d connections)", count);
     return db;
+}
+
+// ---- a view: the accounts of the main tables (read only), game tables of its own ----
+
+static int denied(struct ms_db *db, char const *what)
+{
+    ms_log("db", "%s: the accounts are read only for the keys with table prefix %s", what, db->prefix);
+    return MS_DB_ERROR;
+}
+static int ro_account_create(struct ms_db *db, struct ms_db_account const *a) { return denied(db, "account_create"); }
+static int ro_set_credentials(struct ms_db *db, char const *u, char const *h, uint8_t const k[32]) { return denied(db, "set_credentials"); }
+static int ro_set_username(struct ms_db *db, char const *u, char const *n) { return denied(db, "set_username"); }
+static int ro_set_last_login(struct ms_db *db, char const *u, int64_t t) { return denied(db, "set_last_login"); }
+static int ro_set_email_verified(struct ms_db *db, char const *u) { return denied(db, "set_email_verified"); }
+static int ro_set_email(struct ms_db *db, char const *u, char const *e) { return denied(db, "set_email"); }
+static int ro_link_put(struct ms_db *db, char const *u, struct ms_db_link const *l) { return denied(db, "link_put"); }
+static int ro_link_delete(struct ms_db *db, char const *u, char const *p) { return denied(db, "link_delete"); }
+static int ro_account_delete(struct ms_db *db, char const *u) { return denied(db, "account_delete"); }
+
+// the same tables as SCHEMA_SQL makes for the main database, named with the prefix. (The index has
+// to get another name too: index names are shared by all tables of a schema.) @P@ = the prefix
+static char const VIEW_TABLES_SQL[] =
+    "CREATE TABLE IF NOT EXISTS rysteria.\"@P@_players\" ("
+    " uuid text PRIMARY KEY REFERENCES accounts.accounts (uuid) ON DELETE CASCADE,"
+    " xp double precision NOT NULL DEFAULT 0,"
+    " checkpoint integer NOT NULL DEFAULT 0,"
+    " pvp_points bigint NOT NULL DEFAULT 0,"
+    " petals jsonb NOT NULL DEFAULT '{}',"
+    " failed_crafts jsonb NOT NULL DEFAULT '{}',"
+    " mob_kills jsonb NOT NULL DEFAULT '{}',"
+    " loadout jsonb NOT NULL DEFAULT '{}',"
+    " nickname text NOT NULL DEFAULT '',"
+    " updated_at bigint NOT NULL DEFAULT 0);"
+    "CREATE TABLE IF NOT EXISTS gardn.\"@P@_saves\" ("
+    " uuid text NOT NULL REFERENCES accounts.accounts (uuid) ON DELETE CASCADE,"
+    " save_id text NOT NULL,"
+    " score bigint NOT NULL,"
+    " loadout jsonb NOT NULL,"
+    " created_at bigint NOT NULL,"
+    " PRIMARY KEY (uuid, save_id));"
+    "CREATE TABLE IF NOT EXISTS gardn.\"@P@_crash_backups\" ("
+    " uuid text PRIMARY KEY REFERENCES accounts.accounts (uuid) ON DELETE CASCADE,"
+    " score bigint NOT NULL,"
+    " loadout jsonb NOT NULL,"
+    " updated_at bigint NOT NULL);"
+    "CREATE TABLE IF NOT EXISTS leaderboards.\"@P@_entries\" ("
+    " board text NOT NULL,"
+    " uuid text NOT NULL REFERENCES accounts.accounts (uuid) ON DELETE CASCADE,"
+    " score double precision NOT NULL,"
+    " extra jsonb NOT NULL DEFAULT '{}',"
+    " updated_at bigint NOT NULL,"
+    " PRIMARY KEY (board, uuid));"
+    "CREATE INDEX IF NOT EXISTS \"@P@_entries_score_idx\""
+    " ON leaderboards.\"@P@_entries\" (board, score DESC);";
+
+// `sql` with every @P@ replaced by `prefix`. malloc'd
+static char *fill_prefix(char const *sql, char const *prefix)
+{
+    size_t pl = strlen(prefix), n = 0;
+    for (char const *p = sql; (p = strstr(p, "@P@")) != NULL; p += 3)
+        ++n;
+    char *out = malloc(strlen(sql) + n * pl + 1), *o = out;
+    for (char const *p = sql; *p;)
+    {
+        if (strncmp(p, "@P@", 3) == 0)
+        {
+            memcpy(o, prefix, pl);
+            o += pl;
+            p += 3;
+        }
+        else
+            *o++ = *p++;
+    }
+    *o = 0;
+    return out;
+}
+
+struct ms_db *ms_db_postgres_view(char const *prefix, char const *tablespace)
+{
+    struct pg *pg = calloc(1, sizeof *pg);
+    ms_strlcpy(pg->prefix, prefix, sizeof pg->prefix);
+    int const count = 2;
+    pg->conns = calloc((size_t)count, sizeof *pg->conns);
+    pg->busy = calloc((size_t)count, sizeof *pg->busy);
+    pthread_mutex_init(&pg->lock, NULL);
+    pthread_cond_init(&pg->freed, NULL);
+    for (int i = 0; i < count; ++i)
+    {
+        PGconn *c = PQconnectdb(MS_CONFIG.postgres_uri);
+        if (PQstatus(c) != CONNECTION_OK)
+        {
+            ms_log("db", "postgres connect failed: %s", PQerrorMessage(c));
+            PQfinish(c);
+            goto fail;
+        }
+        pg->conns[i] = c;
+        pg->count = i + 1;
+    }
+    // the tables, in the tablespace of the prefix when it has one
+    char *ddl = fill_prefix(VIEW_TABLES_SQL, prefix);
+    size_t size = strlen(ddl) + 128;
+    char *sql = malloc(size);
+    if (tablespace[0])
+        snprintf(sql, size, "SET default_tablespace = %s;%s", tablespace, ddl);
+    else
+        snprintf(sql, size, "%s", ddl);
+    free(ddl);
+    PGresult *r = PQexec(pg->conns[0], "SELECT pg_advisory_lock(7203947)");
+    PQclear(r);
+    r = PQexec(pg->conns[0], sql);
+    int ok = PQresultStatus(r) == PGRES_COMMAND_OK;
+    if (!ok)
+        ms_log("db", "the tables of prefix %s could not be made: %s", prefix,
+               PQresultErrorMessage(r));
+    PQclear(r);
+    // (the setting only lasts for this connection's next statements: put it back)
+    r = PQexec(pg->conns[0], "RESET default_tablespace");
+    PQclear(r);
+    r = PQexec(pg->conns[0], "SELECT pg_advisory_unlock(7203947)");
+    PQclear(r);
+    free(sql);
+    if (!ok)
+        goto fail;
+
+    struct ms_db *db = make_db(pg);
+    db->account_create = ro_account_create;
+    db->account_set_credentials = ro_set_credentials;
+    db->account_set_username = ro_set_username;
+    db->account_set_last_login = ro_set_last_login;
+    db->account_set_email_verified = ro_set_email_verified;
+    db->account_set_email = ro_set_email;
+    db->link_put = ro_link_put;
+    db->link_delete = ro_link_delete;
+    db->account_delete = ro_account_delete;
+    ms_log("db", "tables of prefix %s ready%s%s", prefix, tablespace[0] ? " in tablespace " : "",
+           tablespace);
+    return db;
+fail:
+    for (int i = 0; i < pg->count; ++i)
+        PQfinish(pg->conns[i]);
+    free(pg->conns);
+    free(pg->busy);
+    free(pg);
+    return NULL;
 }
 
 #endif // MS_WITH_POSTGRES

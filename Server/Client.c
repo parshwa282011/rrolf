@@ -360,6 +360,9 @@ int rr_server_client_read_from_api(struct rr_server_client *this,
     // hacks off a developer account is a normal one: its own inventory, saved as usual
     this->dev_account = rr_binary_encoder_read_uint8(encoder) != 0;
     this->dev = this->dev_account && this->dev_wanted;
+    // (a new session: nothing of an earlier one is held against this account)
+    this->temp_dev = 0;
+    this->no_save = 0;
     if (this->dev)
     {
         memset(this->checkpoint, 0, sizeof this->checkpoint);
@@ -445,7 +448,7 @@ void rr_server_client_write_to_api(struct rr_server_client *this)
     // saveless, nothing from a match is kept
     return;
 #endif
-    if (this->dev)
+    if (this->dev || this->no_save)
         return;
     struct rr_binary_encoder encoder;
     rr_binary_encoder_init(&encoder, outgoing_message);

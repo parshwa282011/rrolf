@@ -73,6 +73,9 @@ struct ms_gconn
     char name[32]; // what the server calls itself (op 101), "" until it says
     int intentional; // it said it is shutting down (op 8): do not restart it
     int is_test; // a test server (a "test" key): reads accounts, nothing else
+    // ... unless its key has a table prefix: then it is a game of its own, saves (ops 0, 1 and 2)
+    // and leaderboards go to the tables of that prefix (db.h, ms_db_view). NULL = none
+    struct ms_db *view;
     int is_host;     // the host agent of a game machine (op 102): starts servers
     char key_id[MS_KEY_ID_SIZE]; // the key it connected with, "" = the secret
     struct dir_entry dir[DIR_PER_SERVER];
@@ -92,6 +95,7 @@ struct player
 {
     struct player *next;
     char uuid[MS_UUID_SIZE];
+    struct ms_db *view; // whose tables this player is kept in: NULL = the main ones
     struct ms_gconn *conn; // NULL once the player left
     uint8_t pos;
     char username[65];
@@ -127,6 +131,7 @@ struct join
     uint8_t pos;
     uint64_t nonce;
     int test; // asked by a test server
+    struct ms_db *view; // its tables (see struct player), NULL = the main ones
     char uuid[MS_UUID_SIZE];
     char pl_p[MS_PL_P_SIZE];
     // filled by the worker
@@ -156,6 +161,7 @@ struct flush
 
 struct flush_batch
 {
+    struct ms_db *view; // every player of a batch is kept in the same tables
     int count;
     int rc;    // the players' progress (one request)
     int lb_rc; // the leaderboards (one request)
@@ -199,10 +205,12 @@ size_t ms_games_session_size() { return sizeof(struct ms_gconn); }
 
 // ---------------------------------------------------------------- helpers
 
-static struct player *find_player(char const *uuid)
+// (the same account may be playing on the main servers and on a game with a table prefix at once:
+// they are different players, each in the tables of its own)
+static struct player *find_player(char const *uuid, struct ms_db const *view)
 {
     for (struct player *p = players; p; p = p->next)
-        if (strcmp(p->uuid, uuid) == 0)
+        if (p->view == view && strcmp(p->uuid, uuid) == 0)
             return p;
     return NULL;
 }
@@ -345,6 +353,7 @@ static void send_join_ok(struct ms_gconn *c, struct player *p)
 static void flush_run(void *arg)
 {
     struct flush_batch *batch = arg;
+    ms_db_tls = batch->view;
     // everybody's progress in one request ...
     struct ms_db_parteria_row rows[MAX_BATCH];
     for (int i = 0; i < batch->count; ++i)
@@ -381,7 +390,7 @@ static void flush_done(void *arg)
     for (int i = 0; i < batch->count; ++i)
     {
         struct flush *f = &batch->f[i];
-        struct player *p = find_player(f->uuid);
+        struct player *p = find_player(f->uuid, batch->view);
         if (p != NULL)
         {
             p->flushing = 0;
@@ -428,6 +437,10 @@ static int batch_add_player(struct flush_batch *batch, struct player *p)
     if (p->deleted || p->flushing || p->version == p->flushed_version ||
         batch->count >= MAX_BATCH)
         return 0;
+    if (batch->count == 0)
+        batch->view = p->view;
+    else if (batch->view != p->view)
+        return 0; // another round: one batch is one set of tables
     struct flush *f = &batch->f[batch->count++];
     memset(f, 0, sizeof *f);
     ms_strlcpy(f->uuid, p->uuid, sizeof f->uuid);
@@ -495,10 +508,11 @@ static void join_test(struct join *j, struct ms_gconn *c)
 
 static void adopt(struct join *j, struct ms_gconn *c)
 {
-    struct player *p = find_player(j->uuid);
+    struct player *p = find_player(j->uuid, j->view);
     if (p == NULL)
     {
         p = calloc(1, sizeof *p);
+        p->view = j->view;
         ms_strlcpy(p->uuid, j->uuid, sizeof p->uuid);
         p->xp = j->rys.xp;
         p->checkpoint = j->rys.checkpoint;
@@ -544,6 +558,7 @@ static void join_free(struct join *j)
 static void join_run(void *arg)
 {
     struct join *j = arg;
+    ms_db_tls = j->view;
     ms_db_parteria_init(&j->rys);
     j->verdict = j->test
                      ? ms_auth_verify_test(j->uuid, j->pl_p, &j->account)
@@ -560,7 +575,7 @@ static void join_run(void *arg)
     else if (rc != MS_DB_OK)
         j->verdict = ms_auth_error;
     // the player is online now: their numbers on the leaderboards are put right
-    else if (!j->account.is_dev && !j->test)
+    else if (!j->account.is_dev && (!j->test || j->view != NULL))
         ms_lb_push_parteria(j->uuid, j->account.username, &j->rys, 0, NULL, NULL,
                             NULL);
 }
@@ -582,13 +597,13 @@ static void join_done(void *arg)
         join_free(j);
         return;
     }
-    if (j->test)
+    if (j->test && j->view == NULL)
     {
         join_test(j, c);
         join_free(j);
         return;
     }
-    struct player *existing = find_player(j->uuid);
+    struct player *existing = find_player(j->uuid, j->view);
     if (existing != NULL && existing->conn != NULL)
     {
         // same account somewhere else: kick the old session, then wait for its
@@ -610,7 +625,7 @@ static void resolve_waiting()
     while (*link)
     {
         struct join *j = *link;
-        struct player *p = find_player(j->uuid);
+        struct player *p = find_player(j->uuid, j->view);
         if (p == NULL || p->conn == NULL || now >= j->deadline)
         {
             *link = j->next;
@@ -692,6 +707,7 @@ static void on_join(struct ms_gconn *c, struct ms_reader *r)
     }
     ms_strlcpy(j->uuid, uuid, sizeof j->uuid);
     j->test = c->is_test;
+    j->view = c->view;
     if (j->test)
     {
         char key[48];
@@ -712,7 +728,7 @@ static void on_leave(struct ms_gconn *c, struct ms_reader *r)
     ms_reader_string(r, uuid, sizeof uuid);
     if (r->error)
         return;
-    struct player *p = find_player(uuid);
+    struct player *p = find_player(uuid, c->view);
     if (p != NULL && p->conn == c)
     {
         ms_log("games", "leave %s", uuid);
@@ -759,7 +775,7 @@ static void on_save(struct ms_gconn *c, struct ms_reader *r)
         if (r->error)
             attempts = pvp_best = pvp_kills = 0;
     }
-    struct player *p = r->error ? NULL : find_player(uuid);
+    struct player *p = r->error ? NULL : find_player(uuid, c->view);
     if (p == NULL || p->conn != c || !isfinite(xp) || xp < 0)
     {
         cJSON_Delete(petals);
@@ -1259,7 +1275,8 @@ static void handle_message(struct ms_gconn *c, uint8_t const *data, size_t len)
     uint8_t op = ms_reader_u8(&r);
     // a test server may only ask for the account of a player who logged in
     // there: no saves, chat, squads, leaderboards, names or starting servers
-    if (c->is_test && op != 0)
+    // (one with a table prefix keeps its players' progress as well: join, leave, save)
+    if (c->is_test && op != 0 && !(c->view != NULL && (op == 1 || op == 2)))
         return;
     switch (op)
     {
@@ -1314,21 +1331,24 @@ static void handle_message(struct ms_gconn *c, uint8_t const *data, size_t len)
 
 // Game servers need a key that may write. On the private port the old shared
 // secret still works (all on one machine)
-static int authorised(struct lws *wsi, char key_id[MS_KEY_ID_SIZE], int *test)
+static int authorised(struct lws *wsi, char key_id[MS_KEY_ID_SIZE], int *test,
+                      char prefix[MS_KEY_PREFIX_SIZE])
 {
     key_id[0] = 0;
+    prefix[0] = 0;
     *test = 0;
     char header[160] = "";
     int n = lws_hdr_custom_copy(wsi, header, sizeof header, "x-server-secret:",
                                 16);
     if (n > 0)
     {
-        enum ms_scope scope = ms_keys_check(header, key_id);
+        enum ms_scope scope = ms_keys_check_ex(header, key_id, prefix);
         *test = scope == ms_scope_test;
         if (scope == ms_scope_write || scope == ms_scope_test)
             return 1;
     }
     key_id[0] = 0;
+    prefix[0] = 0;
     struct lws_vhost *vhost = lws_get_vhost(wsi);
     if (vhost == NULL || strcmp(lws_get_vhost_name(vhost), "local") != 0)
         return 0;
@@ -1376,6 +1396,8 @@ static void conn_free(struct ms_gconn *c)
 
 static char pending_key[MS_KEY_ID_SIZE];
 static int pending_test;
+static char pending_prefix[MS_KEY_PREFIX_SIZE];
+static struct ms_db *pending_view;
 
 // connections of test servers at once
 #define MAX_TEST_CONNS 16
@@ -1394,8 +1416,10 @@ int ms_games_ws_callback(struct lws *wsi, enum lws_callback_reasons reason,
     switch (reason)
     {
     case LWS_CALLBACK_FILTER_PROTOCOL_CONNECTION:
-        if (!authorised(wsi, pending_key, &pending_test) ||
-            (pending_test && test_conns() >= MAX_TEST_CONNS))
+        pending_view = NULL;
+        if (!authorised(wsi, pending_key, &pending_test, pending_prefix) ||
+            (pending_test && test_conns() >= MAX_TEST_CONNS) ||
+            (pending_prefix[0] && (pending_view = ms_db_view(pending_prefix)) == NULL))
         {
             ms_log("games", "rejected game server connection");
             return 1;
@@ -1409,6 +1433,7 @@ int ms_games_ws_callback(struct lws *wsi, enum lws_callback_reasons reason,
         // (noted a moment ago, for this connection: the loop is one thread)
         ms_strlcpy(c->key_id, pending_key, sizeof c->key_id);
         c->is_test = pending_test;
+        c->view = pending_view;
         alias_string(c->alias, sizeof c->alias, next_alias++);
         c->next = conns;
         conns = c;
@@ -1471,7 +1496,7 @@ int ms_games_ws_callback(struct lws *wsi, enum lws_callback_reasons reason,
         for (int i = 0; i < SLOTS; ++i)
             if (c->uuids[i][0])
             {
-                struct player *p = find_player(c->uuids[i]);
+                struct player *p = find_player(c->uuids[i], c->view);
                 if (p != NULL && p->conn == c)
                     player_left(p);
             }
@@ -1524,18 +1549,25 @@ void ms_games_tick()
         pthread_mutex_unlock(&kick_lock);
         if (k == NULL)
             break;
-        struct player *p = find_player(k->uuid);
-        if (p != NULL && k->drop)
+        // (the account in every set of tables: a new password ends all its logins)
+        struct player *next;
+        for (struct player *p = players; p; p = next)
         {
-            p->deleted = 1;
-            p->flushed_version = p->version; // nothing left to save
-            if (p->conn != NULL)
+            next = p->next;
+            if (strcmp(p->uuid, k->uuid) != 0)
+                continue;
+            if (k->drop)
+            {
+                p->deleted = 1;
+                p->flushed_version = p->version; // nothing left to save
+                if (p->conn != NULL)
+                    send_kick(p->conn, p->pos, p->nonce);
+                else if (!p->flushing)
+                    free_player(p);
+            }
+            else if (p->conn != NULL)
                 send_kick(p->conn, p->pos, p->nonce);
-            else if (!p->flushing)
-                free_player(p);
         }
-        else if (p != NULL && p->conn != NULL)
-            send_kick(p->conn, p->pos, p->nonce);
         free(k);
     }
 
@@ -1560,23 +1592,33 @@ void ms_games_tick()
     // left is saved at once
     static int64_t last_batch_ms;
     int round_due = now_ms - last_batch_ms >= (int64_t)MS_CONFIG.flush_interval_ms;
-    struct flush_batch *batch = calloc(1, sizeof *batch);
-    int saving_round = 0;
-    for (struct player *p = players; p; p = p->next)
+    int saving_round = 0, again;
+    // (a batch is one set of tables: another pass for the players of the next one)
+    do
     {
-        if (p->flushing || p->version == p->flushed_version)
-            continue;
-        if (p->conn != NULL && !round_due)
-            continue;
-        if (batch->count >= MAX_BATCH)
+        again = 0;
+        struct flush_batch *batch = calloc(1, sizeof *batch);
+        for (struct player *p = players; p; p = p->next)
         {
-            batch_start(batch);
-            batch = calloc(1, sizeof *batch);
+            if (p->flushing || p->version == p->flushed_version)
+                continue;
+            if (p->conn != NULL && !round_due)
+                continue;
+            if (batch->count > 0 && p->view != batch->view)
+            {
+                again = 1;
+                continue;
+            }
+            if (batch->count >= MAX_BATCH)
+            {
+                batch_start(batch);
+                batch = calloc(1, sizeof *batch);
+            }
+            if (batch_add_player(batch, p) && p->conn != NULL)
+                saving_round = 1;
         }
-        if (batch_add_player(batch, p) && p->conn != NULL)
-            saving_round = 1;
-    }
-    batch_start(batch);
+        batch_start(batch);
+    } while (again);
     if (round_due && saving_round)
         last_batch_ms = now_ms;
 
@@ -1605,6 +1647,7 @@ void ms_games_shutdown()
             continue;
         struct ms_db_parteria r;
         snapshot(p, &r);
+        ms_db_tls = p->view;
         if (MS_DB->parteria_put(MS_DB, p->uuid, &r) == MS_DB_OK)
         {
             p->flushed_version = p->version;
@@ -1617,5 +1660,6 @@ void ms_games_shutdown()
             ms_log("games", "FAILED to save %s on shutdown", p->uuid);
         ms_db_parteria_free(&r);
     }
+    ms_db_tls = NULL;
     ms_log("games", "shutdown saved %d players", saved);
 }

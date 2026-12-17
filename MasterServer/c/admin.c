@@ -35,8 +35,9 @@ static char const PAGE[] =
     "<button>Unlock</button> <span id=err></span></form>"
     "<div id=app hidden><form id=make><input id=name placeholder='Name, e.g. game-vm' maxlength=40 required> "
     "<select id=type><option value=read>Read only</option><option value=write>Read and write</option><option value=test>Test (test sites run by others)</option></select> "
+    "<input id=prefix placeholder='Table prefix (test keys), e.g. SEEKER' maxlength=16 size=30> "
     "<button>Make key</button></form><div id=new hidden></div>"
-    "<table><thead><tr><th>Name<th>Access<th>Made<th>Last used<th></tr></thead><tbody id=rows></tbody></table>"
+    "<table><thead><tr><th>Name<th>Access<th>Own tables<th>Made<th>Last used<th></tr></thead><tbody id=rows></tbody></table>"
     "<p><button id=out class=red>Lock</button></div>"
     "<script src=/admin.js></script></html>";
 
@@ -49,15 +50,17 @@ static char const SCRIPT[] =
     "const when=t=>t?new Date(t*1000).toLocaleString():'never';\n"
     "async function load(){const[s,j]=await api('/admin/keys');if(s!==200){$('login').hidden=false;$('app').hidden=true;return}\n"
     "$('login').hidden=true;$('app').hidden=false;$('rows').replaceChildren(...j.keys.map(k=>{const tr=document.createElement('tr');\n"
-    "if(k.revoked)tr.className='off';for(const v of[k.name,k.type==='write'?'Read and write':k.type==='test'?'Test':'Read only',when(k.created),when(k.last_used)])"
+    "if(k.revoked)tr.className='off';for(const v of[k.name,k.type==='write'?'Read and write':k.type==='test'?'Test':'Read only',k.prefix?k.prefix+'_':(k.type==='test'?'shared, read only':''),when(k.created),when(k.last_used)])"
     "{const td=document.createElement('td');td.textContent=v;tr.append(td)}\n"
     "const td=document.createElement('td');if(k.revoked)td.textContent='revoked';else{const b=document.createElement('button');b.className='red';b.textContent='Revoke';\n"
-    "b.onclick=async()=>{if(confirm('Revoke '+k.name+'? Whatever uses it stops working.')){await api('/admin/revoke',{id:k.id});load()}};td.append(b)}\n"
+    "b.onclick=async()=>{if(confirm('Revoke '+k.name+'? Whatever uses it stops working.')){await api('/admin/revoke',{id:k.id});load()}};td.append(b);\n"
+    "if(k.type==='test'){const p=document.createElement('button');p.textContent='Tables';p.onclick=async()=>{const v=prompt('Table prefix for '+k.name+' (letters and digits, empty = none: it shares your data read only)',k.prefix||'');if(v===null)return;"
+    "const[s,j]=await api('/admin/prefix',{id:k.id,prefix:v});if(s!==200)alert(j.message||'Failed');load()};td.append(' ',p)}}\n"
     "tr.append(td);return tr}))}\n"
     "$('login').onsubmit=async e=>{e.preventDefault();const[s,j]=await api('/admin/login',{passcode:$('pass').value});$('pass').value='';"
     "$('err').textContent=s===200?'':(j.message||'Wrong passcode');load()};\n"
-    "$('make').onsubmit=async e=>{e.preventDefault();const[s,j]=await api('/admin/keys',{name:$('name').value,type:$('type').value});\n"
-    "const n=$('new');n.hidden=false;n.textContent=s===200?'Copy this key now, it is not shown again: '+j.key:(j.message||'Failed');$('name').value='';load()};\n"
+    "$('make').onsubmit=async e=>{e.preventDefault();const[s,j]=await api('/admin/keys',{name:$('name').value,type:$('type').value,prefix:$('prefix').value});\n"
+    "const n=$('new');n.hidden=false;n.textContent=s===200?'Copy this key now, it is not shown again: '+j.key:(j.message||'Failed');$('name').value='';$('prefix').value='';load()};\n"
     "$('out').onclick=async()=>{await api('/admin/logout',{});$('new').textContent='';$('new').hidden=true;load()};\n"
     "load();\n";
 
@@ -176,25 +179,59 @@ void ms_admin_route(struct ms_req *req, struct ms_res *res)
             cJSON_GetStringValue(cJSON_GetObjectItem(body, "name"));
         char const *type =
             cJSON_GetStringValue(cJSON_GetObjectItem(body, "type"));
+        char const *prefix_in =
+            cJSON_GetStringValue(cJSON_GetObjectItem(body, "prefix"));
+        char prefix[MS_KEY_PREFIX_SIZE] = "";
+        int prefix_ok = prefix_in == NULL || prefix_in[0] == 0 ||
+                        ms_prefix_normalize(prefix_in, prefix);
         char secret[MS_KEY_SECRET_SIZE];
         if (name == NULL || name[0] == 0 || strlen(name) > 40 || type == NULL ||
             (strcmp(type, "read") != 0 && strcmp(type, "write") != 0 &&
              strcmp(type, "test") != 0))
             ms_res_error(res, 400, "bad_request",
                          "A name (up to 40 characters) and a type are needed");
+        else if (!prefix_ok || (prefix[0] && strcmp(type, "test") != 0))
+            ms_res_error(res, 400, "bad_prefix",
+                         "A table prefix is 1-16 letters and digits, starting with a letter, and only for test keys");
+        else if (prefix[0] && ms_db_view(prefix) == NULL)
+            // (the tables are made now, so a key never exists without them)
+            ms_res_error(res, 500, "server_error", "Could not make the tables of that prefix");
         else if (ms_keys_create(name,
                                 strcmp(type, "write") == 0  ? ms_scope_write
                                 : strcmp(type, "test") == 0 ? ms_scope_test
                                                             : ms_scope_read,
-                                secret) != 0)
+                                prefix, secret) != 0)
             ms_res_error(res, 500, "server_error", "Could not save the key");
         else
         {
-            ms_log("admin", "made a %s key \"%s\"", type, name);
+            ms_log("admin", "made a %s key \"%s\"%s%s", type, name,
+                   prefix[0] ? " with table prefix " : "", prefix);
             cJSON *o = cJSON_CreateObject();
             cJSON_AddStringToObject(o, "key", secret);
             ms_res_json(res, 200, o);
             sodium_memzero(secret, sizeof secret);
+        }
+    }
+    else if (!get && strcmp(req->path, "/admin/prefix") == 0)
+    {
+        char const *id = cJSON_GetStringValue(cJSON_GetObjectItem(body, "id"));
+        char const *prefix_in =
+            cJSON_GetStringValue(cJSON_GetObjectItem(body, "prefix"));
+        char prefix[MS_KEY_PREFIX_SIZE] = "";
+        if (id == NULL || prefix_in == NULL ||
+            (prefix_in[0] && !ms_prefix_normalize(prefix_in, prefix)))
+            ms_res_error(res, 400, "bad_prefix",
+                         "A table prefix is 1-16 letters and digits, starting with a letter");
+        else if (prefix[0] && ms_db_view(prefix) == NULL)
+            ms_res_error(res, 500, "server_error", "Could not make the tables of that prefix");
+        else if (ms_keys_set_prefix(id, prefix) != 0)
+            ms_res_error(res, 404, "not_found", "No such test key");
+        else
+        {
+            ms_log("admin", "key %s now has table prefix \"%s\"", id, prefix);
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddBoolToObject(o, "ok", 1);
+            ms_res_json(res, 200, o);
         }
     }
     else if (!get && strcmp(req->path, "/admin/revoke") == 0)

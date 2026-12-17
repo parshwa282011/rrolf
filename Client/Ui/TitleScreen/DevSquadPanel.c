@@ -562,6 +562,107 @@ struct rr_ui_element *rr_ui_dev_tools_init(struct rr_game *game)
         NULL);
 }
 
+// ---- the players of the server: a developer gives or takes back temporary developer tools (the
+// server keeps it in memory until the player leaves; a temporary developer cannot pass it on)
+
+static struct rr_ui_element *dev_player_buttons[RR_DEV_PLAYER_ROWS];
+
+static uint8_t dev_players_should_show(struct rr_ui_element *this,
+                                       struct rr_game *game)
+{
+    return game->is_dev && !game->dev_temp;
+}
+
+static uint8_t dev_temp_note_should_show(struct rr_ui_element *this,
+                                         struct rr_game *game)
+{
+    return game->dev_temp;
+}
+
+static uint8_t dev_player_row_should_show(struct rr_ui_element *this,
+                                          struct rr_game *game)
+{
+    struct rr_ui_container_metadata *data = this->data;
+    return (uintptr_t)data->data < game->dev_players.count;
+}
+
+static uint8_t dev_player_button_should_show(struct rr_ui_element *this,
+                                             struct rr_game *game)
+{
+    for (uint32_t r = 0; r < game->dev_players.count; ++r)
+        if (dev_player_buttons[r] == this)
+            // not for yourself, nor for a developer for real
+            return (game->dev_players.rows[r].flags & 3) == 0;
+    return 0;
+}
+
+static void dev_player_button_on_event(struct rr_ui_element *this,
+                                       struct rr_game *game)
+{
+    uint32_t r = 0;
+    while (r < RR_DEV_PLAYER_ROWS && dev_player_buttons[r] != this)
+        ++r;
+    if (r >= game->dev_players.count)
+        return;
+    struct rr_ui_labeled_button_metadata *data = this->data;
+    data->clickable = 1;
+    game->cursor = rr_game_cursor_pointer;
+    if (game->input_data->mouse_buttons_up_this_tick & 1)
+    {
+        struct proto_bug encoder;
+        rr_dev_cheat_begin(game, &encoder, rr_dev_cheat_temp_dev);
+        proto_bug_write_uint8(&encoder, game->dev_players.rows[r].client,
+                              "target");
+        proto_bug_write_uint8(&encoder,
+                              game->dev_players.rows[r].flags & 4 ? 0 : 1, "on");
+        rr_websocket_send(&game->socket, encoder.current - encoder.start);
+        // (the list is asked for again at once: it shows what was done)
+        game->dev_players.asked_us = 0;
+    }
+}
+
+static struct rr_ui_element *dev_players_init(struct rr_game *game)
+{
+    struct rr_ui_element *this = rr_ui_v_container_init(
+        rr_ui_container_init(), 0, 4,
+        rr_ui_set_justify(
+            rr_ui_text_init("Players: temporary dev tools", 18, 0xffffffff), -1,
+            -1),
+        NULL);
+    for (uint32_t r = 0; r < RR_DEV_PLAYER_ROWS; ++r)
+    {
+        // (the label of the widest answer, so the button is wide enough)
+        strcpy(game->dev_players.rows[r].button, "Take back");
+        struct rr_ui_element *button = rr_ui_labeled_button_init(
+            game->dev_players.rows[r].button, 22, 0);
+        button->on_event = dev_player_button_on_event;
+        button->should_show = dev_player_button_should_show;
+        dev_player_buttons[r] = button;
+        struct rr_ui_element *row = rr_ui_h_container_init(
+            rr_ui_container_init(), 0, 8,
+            rr_ui_set_justify(
+                rr_ui_text_init(game->dev_players.rows[r].name, 14, 0xffffffff),
+                -1, 0),
+            button, NULL);
+        struct rr_ui_container_metadata *data = row->data;
+        data->data = (void *)(uintptr_t)r;
+        row->should_show = dev_player_row_should_show;
+        rr_ui_container_add_element(this, rr_ui_set_justify(row, -1, -1));
+    }
+    memset(&game->dev_players, 0, sizeof game->dev_players);
+    this->should_show = dev_players_should_show;
+    return this;
+}
+
+static struct rr_ui_element *dev_temp_note_init()
+{
+    struct rr_ui_element *this = rr_ui_set_justify(
+        rr_ui_text_init("You have temporary developer tools: until you leave. Nothing is saved.", 14, 0xffffe763),
+        -1, -1);
+    this->should_show = dev_temp_note_should_show;
+    return this;
+}
+
 struct rr_ui_element *rr_ui_dev_panel_container_init(struct rr_game *game)
 {
 #ifdef PDEV
@@ -573,6 +674,8 @@ struct rr_ui_element *rr_ui_dev_panel_container_init(struct rr_game *game)
 #endif
     struct rr_ui_element *inner = rr_ui_v_container_init(
         rr_ui_container_init(), 10, 10, NULL);
+    rr_ui_container_add_element(inner, dev_temp_note_init());
+    rr_ui_container_add_element(inner, dev_players_init(game));
     rr_ui_container_add_element(inner, directory_init(game));
     for (uint32_t i = 0; i < RR_SQUAD_COUNT; ++i)
     {

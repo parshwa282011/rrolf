@@ -20,6 +20,7 @@
 #include <stdint.h>
 
 #include "db.h"
+#include "keys.h"
 #include "tokens.h"
 
 // Transport independent request/response used by every HTTP handler. Handlers
@@ -37,6 +38,7 @@ struct ms_req
     char host[96];
     char cookie[256];
     int test_key; // the key of a server route is a "test" key
+    char key_prefix[MS_KEY_PREFIX_SIZE]; // its table prefix ("" = none), see keys.h
     int has_admin_header;
     int from_public; // came in on the TLS port: a key is needed
     int from_admin;  // came in on the key page's port
@@ -55,7 +57,6 @@ struct ms_res
     char allow_origin[160]; // when non-empty: CORS headers are added
 };
 
-extern struct ms_db *MS_DB;
 
 // returns 1 if `origin` is one of ALLOWED_ORIGINS
 int ms_origin_allowed(char const *origin);

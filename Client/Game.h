@@ -223,6 +223,22 @@ struct rr_game_chat
     char sending[64];
 };
 
+// the players of the server, for a developer's panel (rr_clientbound_dev_players): who they are and
+// a button to give or take back temporary developer tools
+#define RR_DEV_PLAYER_ROWS 12
+struct rr_game_dev_players
+{
+    uint8_t count;
+    struct
+    {
+        uint8_t client;
+        uint8_t flags; // 1 you, 2 a developer, 4 temporary developer
+        char name[40];
+        char button[12];
+    } rows[RR_DEV_PLAYER_ROWS];
+    double asked_us; // when the list was last asked for (microseconds)
+};
+
 // the squads of the other game servers, one line of text each, for the squad
 // panel (rr_clientbound_squad_directory)
 #define RR_SQUAD_DIRECTORY_LINES 16
@@ -312,6 +328,7 @@ struct rr_game
     struct rr_game_debug_info debug_info;
     struct rr_game_chat chat;
     struct rr_game_squad_directory squad_directory;
+    struct rr_game_dev_players dev_players;
     struct rr_game_drag drag;
     // show the whole map in the minimap, toggled with N
     uint8_t full_map;
@@ -394,6 +411,8 @@ struct rr_game
     // a developer account (accounts.is_dev): the main menu has the switch for the hacks, which
     // is dev_flag (kept in localStorage, sent when connecting)
     uint8_t dev_account : 1;
+    // the dev tools are temporary: a developer gave them (until the player leaves this server)
+    uint8_t dev_temp : 1;
     uint8_t text_input_focused : 1;
     uint8_t account_synced : 1; // loadout / nickname taken from the master once
     uint8_t socket_error;

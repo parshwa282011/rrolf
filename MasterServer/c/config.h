@@ -81,6 +81,9 @@ struct ms_config
     uint16_t admin_port;
     char admin_passcode_hash[192];
     char keys_file[256];
+    // where the tables of a key's table prefix are kept: "SEEKER:seeker_data" (a PostgreSQL
+    // tablespace, on another disk). A prefix that is not listed uses the default tablespace
+    char prefix_tablespaces[256];
     // 1 = on start-up every account is checked against its saves and the
     // leaderboards are corrected (leaderboard.c)
     uint32_t leaderboard_verify;

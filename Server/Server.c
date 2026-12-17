@@ -1393,6 +1393,68 @@ static int handle_lws_event(struct rr_server *this, struct lws *ws,
                     this, proto_bug_read_uint8(&encoder, "snail rarity"));
                 break;
             }
+            case rr_dev_cheat_list_players:
+            {
+                // developers for real only (not temporary ones)
+                if (!authorized || client->temp_dev)
+                    break;
+                struct proto_bug list;
+                proto_bug_init(&list, outgoing_message);
+                proto_bug_write_uint8(&list, rr_clientbound_dev_players, "header");
+                uint8_t listed = 0;
+                struct proto_bug count_at = list;
+                proto_bug_write_uint8(&list, 0, "count");
+                for (uint32_t other = 0; other < RR_MAX_CLIENT_COUNT && listed < 60; ++other)
+                {
+                    if (!rr_bitset_get(this->clients_in_use, other))
+                        continue;
+                    struct rr_server_client *o = &this->clients[other];
+                    if (!o->verified || o->disconnected)
+                        continue;
+                    proto_bug_write_uint8(&list, (uint8_t)other, "client");
+                    proto_bug_write_string(&list, o->rivet_account.name, 24, "name");
+                    proto_bug_write_uint8(
+                        &list,
+                        (other == i ? 1 : 0) |
+                            (o->dev_account && !o->temp_dev && o->dev ? 2 : 0) |
+                            (o->temp_dev ? 4 : 0),
+                        "flags");
+                    ++listed;
+                }
+                *count_at.current = listed;
+                rr_server_client_write_message(client, list.start,
+                                               list.current - list.start);
+                break;
+            }
+            case rr_dev_cheat_temp_dev:
+            {
+                uint8_t target = proto_bug_read_uint8(&encoder, "target");
+                uint8_t on = proto_bug_read_uint8(&encoder, "on") != 0;
+                // developers for real only; a temporary developer cannot give or take it, and a
+                // developer for real cannot be changed
+                if (!authorized || client->temp_dev || target >= RR_MAX_CLIENT_COUNT ||
+                    target == i || !rr_bitset_get(this->clients_in_use, target))
+                    break;
+                struct rr_server_client *to = &this->clients[target];
+                if (!to->verified || to->disconnected || (to->dev && !to->temp_dev))
+                    break;
+                if (on && !to->temp_dev)
+                {
+                    to->temp_dev = 1;
+                    to->dev = 1;
+                    to->no_save = 1;
+                    printf("[dev] temporary dev given to %s by %s\n",
+                           to->rivet_account.uuid, client->rivet_account.uuid);
+                }
+                else if (!on && to->temp_dev)
+                {
+                    to->temp_dev = 0;
+                    to->dev = 0;
+                    printf("[dev] temporary dev taken from %s by %s\n",
+                           to->rivet_account.uuid, client->rivet_account.uuid);
+                }
+                break;
+            }
             case rr_dev_cheat_kill_mobs:
             {
                 if (!authorized)
@@ -2169,7 +2231,8 @@ static void server_tick(struct rr_server *this)
                                   "header");
             // bit 0: the dev hacks are on (dev skin, tools), bit 1: a developer account (the main menu
             // shows the switch)
-            proto_bug_write_uint8(&encoder, client->dev | (client->dev_account << 1), "is_dev");
+            // bit 2: temporary developer tools given by a developer (Client.h, temp_dev)
+            proto_bug_write_uint8(&encoder, client->dev | (client->dev_account << 1) | (client->temp_dev << 2), "is_dev");
             int8_t kick_vote_pos = -3;
             if (client->in_squad)
             {
