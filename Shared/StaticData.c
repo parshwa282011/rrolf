@@ -33,7 +33,8 @@ struct rr_petal_base_stat_scale const offensive[rr_rarity_id_max] = {
     {8.5,  16},
     {14.5, 48},
     {24.6,144},
-    {42.0,432}
+    {42.0,432},
+    {71.7,1296}
 };
 
 struct rr_petal_base_stat_scale const defensive[rr_rarity_id_max] = {
@@ -44,7 +45,8 @@ struct rr_petal_base_stat_scale const defensive[rr_rarity_id_max] = {
     {16,  8.5},
     {48, 14.5},
     {144,24.6},
-    {432,42.0}
+    {432,42.0},
+    {1296,71.7}
 };
 
 struct rr_petal_data RR_PETAL_DATA[rr_petal_id_max] = {
@@ -276,6 +278,7 @@ struct rr_petal_rarity_scale RR_PETAL_RARITY_SCALE[rr_rarity_id_max] = {
     {24.5, 7.5, 150},
     {60,   2.5, 200},
     {180,  0.5, 250},
+    {540,  0.1, 300},
 };
 
 struct rr_mob_rarity_scale RR_MOB_RARITY_SCALING[rr_rarity_id_max] = {
@@ -287,6 +290,7 @@ struct rr_mob_rarity_scale RR_MOB_RARITY_SCALING[rr_rarity_id_max] = {
     {192,    14.5, 4  },
     {2560,   24.6, 5.5},
     {38400,  42,   7  },
+    {576000, 71.7, 9  },
 };
 
 struct rr_beehive_rarity_scale RR_BEEHIVE_RARITY_SCALING[rr_rarity_id_max] = {
@@ -298,33 +302,35 @@ struct rr_beehive_rarity_scale RR_BEEHIVE_RARITY_SCALING[rr_rarity_id_max] = {
     {2,          16,                24}, // legendary
     {2,          20,                30}, // mythic
     {3,          26,                36}, // exotic
-    {3,          32,                44}, // ultimate
+    {3,          32,                44}, // ancient
+    {3,          38,                52}, // divine
 };
 
 // percent, nothing below RR_SNAIL_MIN_RARITY: epic 65, legendary 25, mythic 9,
 // exotic 0.75, ancient 0.25
-float RR_SNAIL_RARITY_WEIGHTS[rr_rarity_id_max] = {0, 0, 0, 65, 25, 9, 0.75f, 0.25f};
+float RR_SNAIL_RARITY_WEIGHTS[rr_rarity_id_max] = {0, 0, 0, 65, 25, 9, 0.75f, 0.25f, 0};
 
 // 100% for a common nazar down to 60% for an ancient one, in even steps
 float RR_NAZAR_CONSUME_PERCENT[rr_rarity_id_max] = {
-    100.0f, 94.3f, 88.6f, 82.9f, 77.1f, 71.4f, 65.7f, 60.0f};
+    100.0f, 94.3f, 88.6f, 82.9f, 77.1f, 71.4f, 65.7f, 60.0f, 54.3f};
 
 uint16_t RR_NAZAR_RELOAD_TICKS[rr_rarity_id_max] = {
     20 * 25, 17 * 25, 14 * 25, 11 * 25, 8 * 25, 6 * 25, 112 /* 4.5 s */,
-    3 * 25};
+    3 * 25, 62};
 
 // percent. Rows are the snail's rarity, columns the nazar's. A snail never drops
 // a nazar of its own rarity from exotic up, ancient nazars are only crafted
 float RR_SNAIL_NAZAR_CHANCE[rr_rarity_id_max][rr_rarity_id_max] = {
-//    C     U     R     E      L       M      X      A
-    { 1,    0,    0,    0,     0,      0,     0,     0}, // common
-    { 1.5f, 0.3f, 0,    0,     0,      0,     0,     0}, // unusual
-    {10,    2,    0.3f, 0,     0,      0,     0,     0}, // rare
-    {25,    8,    2,    0.15f, 0,      0,     0,     0}, // epic
-    {40,    15,   5,    1,     0.03f,  0,     0,     0}, // legendary
-    {55,    25,   10,   2.5f,  0.4f,   0.015f, 0,    0}, // mythic
-    {70,    35,   16,   5,     1,      0.15f, 0,     0}, // exotic: up to mythic
-    {85,    50,   25,   10,    2.5f,   0.5f,  0.1f,  0}, // ancient: up to exotic
+//    C     U     R     E      L       M      X      A    D
+    { 1,    0,    0,    0,     0,      0,     0,     0,   0}, // common
+    { 1.5f, 0.3f, 0,    0,     0,      0,     0,     0,   0}, // unusual
+    {10,    2,    0.3f, 0,     0,      0,     0,     0,   0}, // rare
+    {25,    8,    2,    0.15f, 0,      0,     0,     0,   0}, // epic
+    {40,    15,   5,    1,     0.03f,  0,     0,     0,   0}, // legendary
+    {55,    25,   10,   2.5f,  0.4f,   0.015f, 0,    0,   0}, // mythic
+    {70,    35,   16,   5,     1,      0.15f, 0,     0,   0}, // exotic: up to mythic
+    {85,    50,   25,   10,    2.5f,   0.5f,  0.1f,  0,   0}, // ancient: up to exotic
+    {90,    55,   30,   12,    3,      0.7f,  0.2f,  0.05f, 0}, // divine: up to ancient
 };
 
 // percent. Columns: the snail's own rarity, one below, two below, three below.
@@ -338,6 +344,7 @@ float RR_SNAIL_REWARD_TIER_CHANCE[rr_rarity_id_max][4] = {
     {10, 70, 20, 0},    // mythic
     {0.5f, 14.5f, 70, 15}, // exotic
     {0.5f, 14.5f, 70, 15}, // ancient
+    {0.5f, 14.5f, 70, 15}, // divine
 };
 
 struct rr_ant_hole_rarity_scale RR_ANT_HOLE_RARITY_SCALING[rr_rarity_id_max] = {
@@ -350,29 +357,30 @@ struct rr_ant_hole_rarity_scale RR_ANT_HOLE_RARITY_SCALING[rr_rarity_id_max] = {
     {2,          22,      22,        7}, // mythic
     {3,          28,      28,        8}, // exotic
     {3,          34,      34,        8}, // ancient
+    {3,          40,      40,        8}, // divine
 };
 // clang-format on
 
 uint32_t RR_RARITY_COLORS[rr_rarity_id_max] = {
     0xff7eef6d, 0xffffe65d, 0xff4d52e3, 0xff861fde,
-    0xffde1f1f, 0xff1fdbde, 0xffff2b75, 0xff2bffa3};
+    0xffde1f1f, 0xff1fdbde, 0xffff2b75, 0xff2bffa3, 0xffffd23f};
 
 char const *RR_RARITY_NAMES[rr_rarity_id_max] = {
     "Common",    "Unusual", "Rare",   "Epic",
-    "Legendary", "Mythic",  "Exotic", "Ancient"};
+    "Legendary", "Mythic",  "Exotic", "Ancient", "Divine"};
 
 #ifdef PVP
 uint64_t RR_PVP_POINTS_PER_RARITY[rr_rarity_id_max] = {
-    20, 100, 1000, 10000, 150000, 2250000, 45000000, 900000000};
+    20, 100, 1000, 10000, 150000, 2250000, 45000000, 900000000, 18000000000};
 #endif
 
 double RR_MOB_WAVE_RARITY_COEFFICIENTS[rr_rarity_id_max + 1] = {
-    0, 1, 6, 10, 15, 25, 160, 1200, 250};
+    0, 1, 6, 10, 15, 25, 160, 1200, 250, 0};
 
 double RR_DROP_RARITY_COEFFICIENTS[rr_rarity_id_max] = {
-    0, 1, 8, 15, 40, 150, 500, 2500};
+    0, 1, 8, 15, 40, 150, 500, 2500, 0};
 double RR_MOB_LOOT_RARITY_COEFFICIENTS[rr_rarity_id_max] = {2.5, 4,  6,   15,
-                                                            35,  50, 125, 150};
+                                                            35,  50, 125, 150, 175};
 
 static void init_game_coefficients()
 {
@@ -393,6 +401,7 @@ static void init_game_coefficients()
                                          RR_DROP_RARITY_COEFFICIENTS[a - 1];
     }
     RR_DROP_RARITY_COEFFICIENTS[rr_rarity_id_exotic + 1] = 1;
+    RR_DROP_RARITY_COEFFICIENTS[rr_rarity_id_max - 1] = 1;
     for (uint64_t a = 1; a <= rr_rarity_id_ancient; ++a)
     {
         sum2 += (RR_MOB_WAVE_RARITY_COEFFICIENTS[a + 1] =
@@ -406,6 +415,8 @@ static void init_game_coefficients()
             RR_MOB_WAVE_RARITY_COEFFICIENTS[a - 1];
     }
     RR_MOB_WAVE_RARITY_COEFFICIENTS[rr_rarity_id_ancient + 1] = 1;
+    // (Divine is never rolled: its slice of the chances has no width)
+    RR_MOB_WAVE_RARITY_COEFFICIENTS[rr_rarity_id_max] = 1;
     for (uint64_t mob = 1; mob < rr_mob_id_max; ++mob)
     {
         RR_HELL_CREEK_MOB_ID_RARITY_COEFFICIENTS[mob] +=
@@ -543,8 +554,9 @@ static void print_chances(float difficulty)
     }
 }
 
+// (the last is Ancient to Divine: far harder than anything below it)
 double RR_BASE_CRAFT_CHANCES[rr_rarity_id_max - 1] = {0.5,  0.3,  0.15, 0.05,
-                                                      0.03, 0.02, 0.015};
+                                                      0.03, 0.02, 0.015, 0.005};
 double RR_CRAFT_CHANCES[rr_rarity_id_max - 1];
 
 static double from_prd_base(double C)
@@ -596,6 +608,10 @@ void rr_static_data_init()
 {
     for (uint32_t r = 0; r < rr_rarity_id_max - 1; ++r)
         RR_CRAFT_CHANCES[r] = get_prd_base(RR_BASE_CRAFT_CHANCES[r]);
+    // (a Divine petal comes in the same numbers per slot as an Ancient one)
+    for (uint32_t p = 0; p < rr_petal_id_max; ++p)
+        RR_PETAL_DATA[p].count[rr_rarity_id_divine] =
+            RR_PETAL_DATA[p].count[rr_rarity_id_ancient];
     init_game_coefficients();
     init(HELL_CREEK);
     init(BURROW);

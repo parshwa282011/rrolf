@@ -47,7 +47,7 @@ html { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-are
     --bronze: #e39a5f;
     /* the rarity colours of the game */
     --common: #7eef6d; --unusual: #ffe65d; --rare: #4d52e3; --epic: #861fde;
-    --legendary: #de1f1f; --mythic: #1fdbde; --exotic: #ff2b75; --ancient: #2bffa3;
+    --legendary: #de1f1f; --mythic: #1fdbde; --exotic: #ff2b75; --ancient: #2bffa3; --divine: #ffd23f;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { min-height: 100%; }
@@ -176,8 +176,8 @@ header nav { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; }
 /*RRPETALS-BEGIN*/
 const RR_PETALS = ["Secret", "Petal", "Pellet", "Fossil", "Stinger", "Berry", "Shell", "Peas", "Leaf", "Egg", "Magnet", "Uranium", "Feather", "Azalea", "Bone", "Web", "Seed", "Gravel", "Club", "Crest", "Droplet", "Beak", "Lightning", "Third Eye", "Nest", "Fireball", "Meat", "Bubble", "Meteor", "Mandible", "Wax", "Sand", "Mint", "Bee Egg", "Beehive Post", "Nazar"];   // the index is the petal id
 /*RRPETALS-END*/
-const RARITIES = ["Common", "Unusual", "Rare", "Epic", "Legendary", "Mythic", "Exotic", "Ancient"];
-const RARITY_VAR = ["common", "unusual", "rare", "epic", "legendary", "mythic", "exotic", "ancient"];
+const RARITIES = ["Common", "Unusual", "Rare", "Epic", "Legendary", "Mythic", "Exotic", "Ancient", "Divine"];
+const RARITY_VAR = ["common", "unusual", "rare", "epic", "legendary", "mythic", "exotic", "ancient", "divine"];
 const MODES = { ctf: "Capture the flag", tdm: "Team deathmatch", has: "Hide and seek" };
 const LOOK = { rr_level: "common", rr_pvp_kills: "legendary", rr_pvp_best: "exotic", rr_ancient_attempts: "mythic", rr_ancients: "ancient", rr_ancient_kills: "epic", rr_kills: "unusual" };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

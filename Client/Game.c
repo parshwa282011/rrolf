@@ -233,7 +233,8 @@ static void rr_game_autocraft_tick(struct rr_game *this, float delta)
         uint64_t sum = 0;
         for (uint8_t rarity = 0; rarity < rr_rarity_id_max; ++rarity)
             sum += this->inventory[id][rarity];
-        for (uint8_t rarity = 0; rarity < rr_rarity_id_max - 1; ++rarity)
+        // (up to Ancient: Divine is crafted by hand, it is too rare to spend the Ancients on)
+        for (uint8_t rarity = 0; rarity < rr_rarity_id_divine - 1; ++rarity)
         {
             if (sum < this->slots_unlocked + 4)
                 break;

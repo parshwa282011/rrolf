@@ -581,6 +581,9 @@ static void crafting_xp_text_animate(struct rr_ui_element *this,
     case rr_rarity_id_exotic:
         data->text = "100m xp per craft";
         break;
+    case rr_rarity_id_ancient:
+        data->text = "10b xp per craft";
+        break;
     }
 }
 

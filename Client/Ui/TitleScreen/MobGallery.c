@@ -172,10 +172,10 @@ struct rr_ui_element *rr_ui_mob_container_init()
     for (uint8_t id = 0; id < rr_mob_id_max; ++id)
         rows += in_gallery(id);
     struct rr_ui_element *this =
-        rr_ui_2d_container_init(rr_rarity_id_max, rows, 15, 15);
+        rr_ui_2d_container_init(RR_GALLERY_RARITY_COUNT, rows, 15, 15);
     for (uint8_t id = 0; id < rr_mob_id_max; ++id)
         if (in_gallery(id))
-            for (uint8_t rarity = 0; rarity < rr_rarity_id_max; ++rarity)
+            for (uint8_t rarity = 0; rarity < RR_GALLERY_RARITY_COUNT; ++rarity)
                 rr_ui_container_add_element(this, mob_button_init(id, rarity));
     rr_ui_set_background(this, 0x00000000);
     struct rr_ui_element *c = rr_ui_set_background(

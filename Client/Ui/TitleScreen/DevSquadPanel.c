@@ -240,7 +240,7 @@ static void summon_mob_button_on_event(struct rr_ui_element *this,
                 id = rand() % max_id;
             uint8_t rarity = game->dev_cheats.summon_mob_rarity * rr_rarity_id_max;
             if (rarity == rr_rarity_id_max)
-                rarity = rand() % rr_rarity_id_max;
+                rarity = rand() % RR_GALLERY_RARITY_COUNT; // (Divine only on purpose)
             struct proto_bug encoder;
             rr_dev_cheat_begin(game, &encoder, rr_dev_cheat_summon_mob);
             proto_bug_write_uint8(&encoder, id, "id");
@@ -289,7 +289,7 @@ static void snail_run_button_on_event(struct rr_ui_element *this,
         {
             uint8_t rarity = game->dev_cheats.summon_mob_rarity * rr_rarity_id_max;
             if (rarity == rr_rarity_id_max)
-                rarity = rand() % rr_rarity_id_max;
+                rarity = rand() % RR_GALLERY_RARITY_COUNT; // (Divine only on purpose)
             struct proto_bug encoder;
             rr_dev_cheat_begin(game, &encoder, rr_dev_cheat_snail_run);
             proto_bug_write_uint8(&encoder, rarity, "snail rarity");

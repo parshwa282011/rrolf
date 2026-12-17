@@ -162,8 +162,14 @@ enum rr_rarity_id
     rr_rarity_id_mythic,
     rr_rarity_id_exotic,
     rr_rarity_id_ancient,
+    // secret: crafted from Ancient, spawned by hand (dev panel), never by the game itself and
+    // never shown in the mob gallery
+    rr_rarity_id_divine,
     rr_rarity_id_max
 };
+
+// the rarities the mob gallery shows: every one but Divine
+#define RR_GALLERY_RARITY_COUNT rr_rarity_id_divine
 
 enum rr_petal_id
 {
