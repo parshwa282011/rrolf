@@ -33,7 +33,8 @@
 //
 // Parteria boards:  rr_level  rr_pvp_kills  rr_pvp_best  rr_ancient_attempts
 //                   rr_ancients  rr_ancient_kills  rr_kills
-// Gardn boards:     gardn_kills (players killed)  gardn_best_score  gardn_mythics
+// Gardn boards:     gardn_kills (players killed)  gardn_best_death  gardn_mythics
+//                   gardn_top_scores (3 a player, deaths and saves)
 // Minigame boards:  mg_ctf_wins mg_tdm_wins mg_has_wins (on the Parteria page),
 //                   mg_*_played (only in the profile)
 
@@ -86,12 +87,16 @@ int ms_lb_push_parteria(char const *uuid, char const *username,
                         double now[MS_LB_PARTERIA_BOARDS]);
 
 // gardn's numbers: kills since its last report, and (when `have_stats`) the
-// Mythic petals in the player's saves and their best save. Any thread.
+// Mythic petals in the player's saves. Any thread.
 int ms_lb_push_gardn(char const *uuid, uint64_t kills, int have_stats,
-                     uint64_t mythics, uint64_t best_score);
+                     uint64_t mythics);
 
-// gardn's best score alone (a crash backup that became a save), Any thread.
-int ms_lb_push_gardn_best(char const *uuid, uint64_t best_score);
+// Scores of a gardn player: `death` = scores their flowers died with (the
+// "Highest score" board keeps the best, saved or not), else scores of saves
+// (new saves, crash backups that became saves). Both go to "Top scores", which
+// keeps the 3 best of every player with what each came from. Any thread.
+int ms_lb_gardn_scores(char const *uuid, uint64_t const *scores, int count,
+                       int death);
 
 // walks through every account on a worker thread and corrects the boards
 void ms_lb_verify_start();

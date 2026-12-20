@@ -208,6 +208,10 @@ static int apply_change(cJSON const *change)
         ++i;
     }
     add_count = i;
+    // the scores of the new saves, for the "Top scores" board
+    uint64_t save_scores[MS_GARDN_MAX_SAVES + 1];
+    for (int a = 0; a < add_count; ++a)
+        save_scores[a] = adds[a].score;
     int r = 0;
     cJSON_ArrayForEach(item, remove)
     {
@@ -242,21 +246,38 @@ static int apply_change(cJSON const *change)
                    mythics->valuedouble >= 0 && best->valuedouble >= 0 &&
                    mythics->valuedouble < 1e9 && best->valuedouble < 4294967296.0;
         uint64_t m = have ? (uint64_t)mythics->valuedouble : 0;
-        uint64_t b = have ? (uint64_t)best->valuedouble : 0;
+        uint64_t b = 0;
         // gardn sends the Mythic petal ids instead of keeping all the saves in
         // memory to add them up: the totals come from the database
         cJSON const *ids = cJSON_GetObjectItemCaseSensitive(change, "mythic_ids");
         if ((add_count > 0 || remove_count > 0) && cJSON_IsArray(ids) &&
             account_stats(uuid, ids, &m, &b) == 0)
             have = 1;
+        (void)b; // the best save counts for "Top scores", as below
         if (k > 0 || have)
-            ms_lb_push_gardn(uuid, k, have, m, b);
-        // the highest score a flower of the account died with (saved or not): the
-        // "Highest score" board keeps the highest
+            ms_lb_push_gardn(uuid, k, have, m);
+        if (add_count > 0)
+            ms_lb_gardn_scores(uuid, save_scores, add_count, 0);
+        // the scores flowers of the account died with (saved or not): "death_scores"
+        // (the best few since the last report), or from an older gardn "best_seen"
+        // alone. "Highest score" keeps the best, "Top scores" the best three
+        uint64_t deaths[8];
+        int death_count = 0;
+        cJSON const *list = cJSON_GetObjectItemCaseSensitive(change, "death_scores");
         cJSON const *seen = cJSON_GetObjectItemCaseSensitive(change, "best_seen");
-        if (cJSON_IsNumber(seen) && seen->valuedouble > 0 &&
-            seen->valuedouble < 4294967296.0)
-            ms_lb_push_gardn_best(uuid, (uint64_t)seen->valuedouble);
+        cJSON const *d;
+        if (cJSON_IsArray(list))
+        {
+            cJSON_ArrayForEach(d, list)
+                if (death_count < 8 && cJSON_IsNumber(d) && d->valuedouble > 0 &&
+                    d->valuedouble < 4294967296.0)
+                    deaths[death_count++] = (uint64_t)d->valuedouble;
+        }
+        else if (cJSON_IsNumber(seen) && seen->valuedouble > 0 &&
+                 seen->valuedouble < 4294967296.0)
+            deaths[death_count++] = (uint64_t)seen->valuedouble;
+        if (death_count > 0)
+            ms_lb_gardn_scores(uuid, deaths, death_count, 1);
     }
     return result;
 }
@@ -407,7 +428,7 @@ void ms_h_srv_gardn_take(struct ms_req *req, struct ms_res *res)
         cJSON const *ids = cJSON_GetObjectItemCaseSensitive(body, "mythic_ids");
         uint64_t m, b;
         if (cJSON_IsArray(ids) && account_stats(uuid, ids, &m, &b) == 0)
-            ms_lb_push_gardn(uuid, 0, 1, m, b);
+            ms_lb_push_gardn(uuid, 0, 1, m);
     }
     cJSON_Delete(body);
 }
@@ -501,7 +522,10 @@ int ms_gardn_backup_restore()
     else
     {
         for (int i = 0; i < n && i < MAX_RESTORED; ++i)
-            ms_lb_push_gardn_best(moved[i].uuid, moved[i].score);
+        {
+            uint64_t score = moved[i].score;
+            ms_lb_gardn_scores(moved[i].uuid, &score, 1, 0);
+        }
         if (n > 0)
             ms_log("backup", "%d crash backup(s) are saves now", n);
     }

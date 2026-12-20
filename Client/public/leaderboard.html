@@ -20,6 +20,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 <head>
 <meta charset="utf-8">
 <title>Parteria Leaderboards</title>
+<meta name="description" content="Live leaderboards of Parteria (Rysteria) and Gardn: levels, kills, PvP scores, Ancient petals and minigame wins.">
+<meta name="theme-color" content="#1ea761">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- the phone apps show this page full screen: keep the text out of the notch, the colour goes to the edges -->
 <style>
@@ -164,6 +166,37 @@ header nav { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; }
 .rows li.gap { background: none; display: block; text-align: center; padding: 0; margin: 0; font-size: 20px; line-height: 14px; opacity: 0.7; letter-spacing: 4px; }
 .you-note { font-size: 12px; font-weight: 400; opacity: 0.8; margin: 6px 4px 0; }
 
+/* gardn: the boards look like the leaderboard in the game (gardn/Client/Ui/InGame/Leaderboard.cc):
+   a grey box, a green title bar and a bar for every row, as long as the score is next to the best */
+body.gardn .boards { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.gcard { background: #555; border: 6px solid #444; border-radius: 10px; padding: 0 0 10px; animation: rise 0.5s both; overflow: hidden; }
+.gcard .ghead { background: #55bb55; border-bottom: 6px solid #449644; padding: 9px 12px 7px; text-align: center; }
+.gcard .ghead h3 { font-size: 21px; }
+.gcard .ghead p { font-size: 12px; font-weight: 400; opacity: 0.9; margin-top: 2px; }
+.gcard .rows { padding: 10px 12px 0; }
+.gcard .rows li { display: flex; align-items: center; gap: 7px; padding: 0; margin: 0 0 5px; background: none; border-radius: 0; font-size: 15px; }
+.gslot { position: relative; flex: 1; height: 26px; border-radius: 13px; background: #222; overflow: hidden; }
+.gslot .fill { position: absolute; left: 3px; top: 3px; bottom: 3px; border-radius: 10px; background: var(--c); min-width: 20px; transition: width 0.5s; }
+.gslot .txt { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+.gslot .txt span { overflow: hidden; text-overflow: ellipsis; }
+.grk { width: 26px; flex: none; text-align: right; font-size: 14px; opacity: 0.9; }
+.gcard .rows li.r1 .grk { color: var(--gold); }
+.gcard .rows li.r2 .grk { color: var(--silver); }
+.gcard .rows li.r3 .grk { color: var(--bronze); }
+.gcard .rows li.me, .gcard .rows li.r1 { outline: none; background: none; box-shadow: none; }
+.gcard .rows li.me .gslot { box-shadow: 0 0 0 2px #fff; }
+.gcard .rows li.empty .gslot .txt { opacity: 0.45; font-weight: 400; }
+.gcard .rows li.gap { display: block; text-align: center; font-size: 18px; line-height: 12px; opacity: 0.7; letter-spacing: 4px; margin: 0 0 4px; }
+.gcard .rows li.flash { animation: none; }
+.gcard .rows li.flash .gslot { animation: gflash 1.2s; }
+@keyframes gflash { 0% { box-shadow: 0 0 0 3px rgba(43, 255, 163, 0.9); } 100% { box-shadow: 0 0 0 3px rgba(43, 255, 163, 0); } }
+/* what a score of "Top scores" came from */
+.gtag { flex: none; width: 50px; text-align: center; font-size: 11px; letter-spacing: 0.5px; padding: 4px 0; border-radius: 6px; border: 2px solid #222; text-shadow: none; }
+.gtag.death { background: #ec6869; }
+.gtag.save { background: #689ce2; }
+.gcard .you-note { margin: 6px 12px 0; }
+
 #error { display: none; margin-bottom: 16px; padding: 10px 16px; border-radius: 12px; background: rgba(222, 31, 31, 0.55); border: 2px solid var(--ink); }
 .foot { margin-top: 26px; text-align: center; font-size: 13px; opacity: 0.8; font-weight: 400; }
 </style>
@@ -218,6 +251,7 @@ $("nav").innerHTML = (GAME === "gardn"
     : '<a class="btn" href="/">Play Parteria</a><a class="btn" href="/status">My stats</a><a class="btn" href="/stats">Find a player</a><a class="btn warn" href="/gardn/leaderboard">Parshwaznia leaderboards</a>') +
     '<button class="btn alt" id="refresh" type="button">Refresh</button>';
 $("sub").textContent = GAME === "gardn" ? "Parshwaznia" : "Parteria";
+document.body.classList.toggle("gardn", GAME === "gardn");
 document.title = (GAME === "gardn" ? "Parshwaznia" : "Parteria") + " Leaderboards";
 const GAMES = {
     rysteria: { title: "Parteria", cls: "rysteria" },
@@ -233,7 +267,8 @@ const LOOK = {
     rr_ancient_kills:    { c: "var(--epic)",      i: "skull" },
     rr_kills:            { c: "var(--unusual)",   i: "bolt" },
     gardn_kills:         { c: "var(--legendary)", i: "bolt" },
-    gardn_best_score:    { c: "var(--unusual)",   i: "crown" },
+    gardn_best_death:    { c: "var(--unusual)",   i: "crown" },
+    gardn_top_scores:    { c: "var(--exotic)",    i: "star" },
     gardn_mythics:       { c: "var(--mythic)",    i: "gem" },
     mg_ctf_wins:         { c: "var(--rare)",      i: "flag" },
     mg_tdm_wins:         { c: "var(--legendary)", i: "sword" },
@@ -276,7 +311,51 @@ function rowHtml(e, board, extraClass) {
         '<span class="sc" title="' + full(e.score, board.format) + '">' + fmt(e.score, board.format) + "</span></li>";
 }
 
+// gardn: the colours of the flowers in the game, the player's own is yellow
+const GARDN_COLORS = ["#689ce2", "#ec6869", "#55bb55", "#b07be8", "#ff9f43", "#999999"];
+const outlined = (t) => '<span class="outline">' + t + "</span>";
+
+function gardnRowHtml(e, board, best, color) {
+    const cls = ["r" + e.rank, e.me ? "me" : ""].join(" ").trim();
+    const width = best > 0 ? Math.max(0, Math.min(1, e.score / best)) : 1;
+    const tag = e.kind ? '<span class="gtag ' + (e.kind === "save" ? "save" : "death") + '">' + (e.kind === "save" ? "SAVE" : "DEATH") + "</span>" : "";
+    return '<li class="' + cls + '" data-key="' + esc(e.key) + '" data-flash="' + (e.flash ? 1 : 0) + '">' +
+        '<span class="grk outline">' + e.rank.toLocaleString("en-US") + "</span>" +
+        '<span class="gslot" style="--c:' + (e.me ? "#ffe763" : color) + '" title="' + full(e.score, board.format) + '">' +
+        '<span class="fill" style="width:calc(' + (width * 100).toFixed(2) + '% - 6px)"></span>' +
+        '<span class="txt">' + outlined(esc(e.name) + " - " + fmt(e.score, board.format)) + "</span></span>" + tag + "</li>";
+}
+
+function gardnCardHtml(board) {
+    const top3 = board.format === "top3";
+    const best = board.entries.length ? board.entries[0].score : 0;
+    let rows = "";
+    board.entries.forEach((e, i) => {
+        e.key = board.id + ":" + e.rank + ":" + e.name + ":" + (e.kind || "");
+        const was = lastScore.get(e.key);
+        e.flash = was !== undefined && was !== e.score;
+        lastScore.set(e.key, e.score);
+        rows += gardnRowHtml(e, board, best, GARDN_COLORS[i % GARDN_COLORS.length]);
+    });
+    for (let i = board.entries.length; i < 10; ++i)
+        rows += '<li class="empty"><span class="grk outline">' + (i + 1) + '</span><span class="gslot"><span class="txt">Nobody yet</span></span>' +
+            (top3 ? '<span class="gtag" style="visibility:hidden">-</span>' : "") + "</li>";
+    // where you are, when you are not in the top ten (not on "Top scores": it lists scores, not players)
+    let youRows = "", youNote = "";
+    const inTop = board.entries.some((e) => e.me);
+    if (me && !inTop && board.me) {
+        const e = { rank: board.me.rank, name: "You", score: board.me.score, me: true, key: board.id + ":you" };
+        youRows = '<li class="gap">&middot;&middot;&middot;</li>' + gardnRowHtml(e, board, best, "#ffe763");
+    } else if (me && !inTop && !top3) {
+        youNote = '<p class="you-note">You are not on this board yet.</p>';
+    }
+    return '<article class="gcard" data-board="' + board.id + '">' +
+        '<div class="ghead"><h3 class="outline">' + esc(board.title) + "</h3>" + '<p class="outline">' + esc(board.note || "") + "</p></div>" +
+        '<ul class="rows">' + rows + youRows + "</ul>" + youNote + "</article>";
+}
+
 function cardHtml(board) {
+    if (GAME === "gardn") return gardnCardHtml(board);
     const look = LOOK[board.id] || { c: "var(--common)", i: "star" };
     let rows = "";
     const inTop = board.entries.some((e) => e.me);
@@ -317,7 +396,7 @@ function render(data) {
     }
     const firstDraw = !root.children.length;
     root.innerHTML = html;
-    if (!firstDraw) root.querySelectorAll(".card").forEach((c) => (c.style.animation = "none"));
+    if (!firstDraw) root.querySelectorAll(".card, .gcard").forEach((c) => (c.style.animation = "none"));
     root.querySelectorAll(".rows li[data-key]").forEach((li) => {
         const old = before.get(li.dataset.key);
         if (old && li.animate) {

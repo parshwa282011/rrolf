@@ -19,8 +19,9 @@
 
 // Account login against the master server (see MasterServer/c). Logging in,
 // signing up, confirming the email and resetting a password are NOT done here:
-// they are the static page Client/public/login.html. The game only checks that
-// the browser holds a working login and sends it to /login when it does not.
+// they are the static page Client/public/login.html. The game checks that the
+// browser holds a working login; with none at all it plays as a guest (progress
+// kept by the master for this tab only, never saved), and an expired one goes to /login.
 //
 // localStorage keys (shared with the gardn client on the same origin):
 //   uuid  PL-T  PL-P
@@ -39,12 +40,18 @@ enum rr_auth_screen
 struct rr_auth_state
 {
     uint8_t screen;
+    // playing without an account (no login in this browser): the master keeps
+    // the progress in memory for this tab only and never saves it
+    uint8_t guest;
     char message[256];
 };
 
 // call once at startup: validates the stored session, or sends the browser to
 // /login (also when a social sign in returned with #oauth_code=...)
 void rr_auth_start(struct rr_game *);
+
+// sends a guest to the log in page (it comes back here afterwards)
+void rr_auth_login(struct rr_game *);
 
 // opens the account page (/account): link Discord/Google/Apple, add an email, delete the account
 void rr_auth_link_discord(struct rr_game *);

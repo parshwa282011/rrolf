@@ -35,78 +35,11 @@
 
 #include <Shared/Utilities.h>
 
-struct rr_renderer flower_icon;
-
-static void rr_renderer_flower_icon_draw(struct rr_renderer_filter filter)
-{
-    rr_renderer_set_dimensions(&flower_icon, 54, 54);
-    rr_renderer_set_transform(&flower_icon, 1, 0, 0, 0, 1, 0);
-    rr_renderer_translate(&flower_icon, 27, 27);
-    flower_icon.state.filter = filter;
-    struct rr_renderer *renderer = &flower_icon;
-    rr_renderer_set_stroke(renderer, 0xffffffff);
-    rr_renderer_set_fill(renderer, 0xffffffff);
-    rr_renderer_set_line_width(renderer, 3);
-    rr_renderer_begin_path(renderer);
-    rr_renderer_arc(renderer, 0, 0, 25);
-    rr_renderer_fill(renderer);
-    rr_renderer_stroke(renderer);
-    struct rr_renderer_context_state state;
-    rr_renderer_context_state_init(renderer, &state);
-    rr_renderer_set_global_composite_operation(renderer, 1);
-    rr_renderer_set_line_width(renderer, 1);
-    rr_renderer_begin_path(renderer);
-    rr_renderer_ellipse(renderer, -7, -5, 3, 6);
-    rr_renderer_move_to(renderer, 7, -5);
-    rr_renderer_ellipse(renderer, 7, -5, 3, 6);
-    rr_renderer_fill(renderer);
-    rr_renderer_stroke(renderer);
-    rr_renderer_context_state_free(renderer, &state);
-    rr_renderer_context_state_init(renderer, &state);
-    rr_renderer_begin_path(renderer);
-    rr_renderer_ellipse(renderer, -7, -5, 3, 6);
-    rr_renderer_ellipse(renderer, 7, -5, 3, 6);
-    rr_renderer_clip(renderer);
-    rr_renderer_begin_path(renderer);
-    rr_renderer_arc(renderer, -7 + cosf(-1) * 2, -5 + sinf(-1) * 4, 3);
-    rr_renderer_arc(renderer, 7 + cosf(-1) * 2, -5 + sinf(-1) * 4, 3);
-    rr_renderer_fill(renderer);
-    rr_renderer_context_state_free(renderer, &state);
-    rr_renderer_context_state_init(renderer, &state);
-    rr_renderer_set_global_composite_operation(renderer, 1);
-    rr_renderer_set_line_width(renderer, 1.5);
-    rr_renderer_set_line_cap(renderer, 1);
-    rr_renderer_begin_path(renderer);
-    rr_renderer_move_to(renderer, -6, 10);
-    rr_renderer_quadratic_curve_to(renderer, 0, 15, 6, 10);
-    rr_renderer_stroke(renderer);
-    rr_renderer_context_state_free(renderer, &state);
-}
-
 static uint8_t gardn_button_should_show(struct rr_ui_element *this,
                                          struct rr_game *game)
 {
     //Sadly crazygames doesn't alow this :(
     return !game->simulation_ready && !rr_platform_on_crazygames();
-}
-
-static void gardn_toggle_button_on_render(struct rr_ui_element *this,
-                                           struct rr_game *game)
-{
-    struct rr_renderer *renderer = game->renderer;
-    if (game->focused == this)
-        renderer->state.filter.amount = 0.2;
-    rr_renderer_scale(renderer, renderer->scale);
-    rr_renderer_set_fill(renderer, this->fill);
-    renderer->state.filter.amount += 0.2;
-    rr_renderer_begin_path(renderer);
-    rr_renderer_round_rect(renderer, -this->abs_width / 2,
-                           -this->abs_height / 2, this->abs_width,
-                           this->abs_height, 6);
-    rr_renderer_fill(renderer);
-    rr_renderer_scale(renderer, 0.6);
-    rr_renderer_flower_icon_draw(renderer->state.filter);
-    rr_renderer_draw_image(renderer, &flower_icon);
 }
 
 // On this site, not another: gardn reads the login the rrolf page saved in this
@@ -144,34 +77,148 @@ static void open_gardn()
 #endif
 }
 
-static void gardn_toggle_button_on_event(struct rr_ui_element *this,
-                                          struct rr_game *game)
+static void gardn_button_on_event(struct rr_ui_element *this,
+                                  struct rr_game *game)
 {
-    if (game->input_data->mouse_buttons_up_this_tick & 1)
-    {
-        if (game->pressed != this)
-            return;
+    struct rr_ui_labeled_button_metadata *data = this->data;
+    if (game->input_data->mouse_buttons_up_this_tick & 1 && game->pressed == this)
         open_gardn();
-    }
-    rr_ui_render_tooltip_below(this, game->gardn_tooltip, game);
     game->cursor = rr_game_cursor_pointer;
+    data->clickable = 1;
 }
 
 struct rr_ui_element *rr_ui_gardn_toggle_button_init()
 {
-    rr_renderer_init(&flower_icon);
-    struct rr_ui_element *this = rr_ui_element_init();
-    rr_ui_set_background(this, 0x80888888);
-    this->abs_width = this->abs_height = this->width = this->height = 40;
-    this->on_event = gardn_toggle_button_on_event;
-    this->on_render = gardn_toggle_button_on_render;
+    struct rr_ui_element *this = rr_ui_labeled_button_init("Gardn", 30, NULL);
+    this->on_event = gardn_button_on_event;
     this->should_show = gardn_button_should_show;
+    rr_ui_set_background(this, 0xff1ea761);
     return this;
 }
 
 // The leaderboard and stats pages of this site (scripts/common/edge.js serves
 // them). They open in a new tab; they need no login, the stats page shows the
-// logged in player on its own.
+// logged in player on its own. Both are icon buttons on the top left, after the
+// account button (Game.c)
+static void icon_button_background(struct rr_ui_element *this,
+                                   struct rr_game *game)
+{
+    struct rr_renderer *renderer = game->renderer;
+    if (game->focused == this)
+        renderer->state.filter.amount = 0.2;
+    rr_renderer_scale(renderer, renderer->scale);
+    rr_renderer_set_fill(renderer, this->fill);
+    renderer->state.filter.amount += 0.2;
+    rr_renderer_begin_path(renderer);
+    rr_renderer_round_rect(renderer, -this->abs_width / 2,
+                           -this->abs_height / 2, this->abs_width,
+                           this->abs_height, 6);
+    rr_renderer_fill(renderer);
+    rr_renderer_set_fill(renderer, 0xffffffff);
+    rr_renderer_set_stroke(renderer, 0xffffffff);
+}
+
+// a trophy
+static void leaderboard_button_on_render(struct rr_ui_element *this,
+                                         struct rr_game *game)
+{
+    struct rr_renderer *renderer = game->renderer;
+    icon_button_background(this, game);
+    // the cup
+    rr_renderer_begin_path(renderer);
+    rr_renderer_move_to(renderer, -9, -12);
+    rr_renderer_line_to(renderer, 9, -12);
+    rr_renderer_bezier_curve_to(renderer, 9, -1, 5, 3, 0, 3);
+    rr_renderer_bezier_curve_to(renderer, -5, 3, -9, -1, -9, -12);
+    rr_renderer_fill(renderer);
+    // the handles
+    rr_renderer_set_line_width(renderer, 2.5);
+    rr_renderer_set_line_cap(renderer, 1);
+    rr_renderer_begin_path(renderer);
+    rr_renderer_move_to(renderer, -9, -9);
+    rr_renderer_quadratic_curve_to(renderer, -16, -9, -13, -3);
+    rr_renderer_quadratic_curve_to(renderer, -11, 0, -6, 0);
+    rr_renderer_move_to(renderer, 9, -9);
+    rr_renderer_quadratic_curve_to(renderer, 16, -9, 13, -3);
+    rr_renderer_quadratic_curve_to(renderer, 11, 0, 6, 0);
+    rr_renderer_stroke(renderer);
+    // the stem and the base (rr_renderer_round_rect starts a path of its own,
+    // so every shape is filled on its own)
+    rr_renderer_begin_path(renderer);
+    rr_renderer_rect(renderer, -2, 2, 4, 7);
+    rr_renderer_fill(renderer);
+    rr_renderer_round_rect(renderer, -8, 8, 16, 5, 1.5);
+    rr_renderer_fill(renderer);
+}
+
+// a bar chart
+static void stats_button_on_render(struct rr_ui_element *this,
+                                   struct rr_game *game)
+{
+    struct rr_renderer *renderer = game->renderer;
+    icon_button_background(this, game);
+    // rr_renderer_round_rect starts a path of its own: one fill a bar
+    rr_renderer_round_rect(renderer, -12, 1, 6, 11, 1.5);
+    rr_renderer_fill(renderer);
+    rr_renderer_round_rect(renderer, -3, -12, 6, 24, 1.5);
+    rr_renderer_fill(renderer);
+    rr_renderer_round_rect(renderer, 6, -5, 6, 17, 1.5);
+    rr_renderer_fill(renderer);
+}
+
+static void page_icon_button_on_event(struct rr_ui_element *this,
+                                      struct rr_game *game, char const *url,
+                                      struct rr_ui_element *tooltip)
+{
+    if (game->input_data->mouse_buttons_up_this_tick & 1)
+    {
+        if (game->pressed != this)
+            return;
+        rr_page_open(url, 0);
+    }
+    rr_ui_render_tooltip_below(this, tooltip, game);
+    game->cursor = rr_game_cursor_pointer;
+}
+
+static void leaderboard_button_on_event(struct rr_ui_element *this,
+                                        struct rr_game *game)
+{
+    page_icon_button_on_event(this, game, "/leaderboard",
+                              game->leaderboard_tooltip);
+}
+
+static void stats_button_on_event(struct rr_ui_element *this,
+                                  struct rr_game *game)
+{
+    page_icon_button_on_event(this, game, "/status", game->stats_tooltip);
+}
+
+static struct rr_ui_element *icon_button_init(
+    void (*on_event)(struct rr_ui_element *, struct rr_game *),
+    void (*on_render)(struct rr_ui_element *, struct rr_game *))
+{
+    struct rr_ui_element *this = rr_ui_element_init();
+    rr_ui_set_background(this, 0x80888888);
+    this->abs_width = this->abs_height = this->width = this->height = 40;
+    this->on_event = on_event;
+    this->on_render = on_render;
+    // hidden on CrazyGames like the other links to this site
+    this->should_show = gardn_button_should_show;
+    return this;
+}
+
+struct rr_ui_element *rr_ui_leaderboard_page_button_init()
+{
+    return icon_button_init(leaderboard_button_on_event,
+                            leaderboard_button_on_render);
+}
+
+struct rr_ui_element *rr_ui_stats_page_button_init()
+{
+    return icon_button_init(stats_button_on_event, stats_button_on_render);
+}
+
+// a labeled button opens a page the same way
 static void page_button_on_event(struct rr_ui_element *this,
                                  struct rr_game *game, char const *url)
 {
@@ -182,38 +229,7 @@ static void page_button_on_event(struct rr_ui_element *this,
     data->clickable = 1;
 }
 
-static void leaderboard_button_on_event(struct rr_ui_element *this,
-                                        struct rr_game *game)
-{
-    page_button_on_event(this, game, "/leaderboard");
-}
-
-static void stats_button_on_event(struct rr_ui_element *this,
-                                  struct rr_game *game)
-{
-    page_button_on_event(this, game, "/status");
-}
-
-struct rr_ui_element *rr_ui_leaderboard_page_button_init()
-{
-    struct rr_ui_element *this = rr_ui_labeled_button_init("Leaderboard", 30, NULL);
-    this->on_event = leaderboard_button_on_event;
-    this->should_show = gardn_button_should_show;
-    rr_ui_set_background(this, 0xff3fbf6f);
-    return this;
-}
-
-struct rr_ui_element *rr_ui_stats_page_button_init()
-{
-    struct rr_ui_element *this = rr_ui_labeled_button_init("Stats", 30, NULL);
-    this->on_event = stats_button_on_event;
-    this->should_show = gardn_button_should_show;
-    rr_ui_set_background(this, 0xff4a8cf0);
-    return this;
-}
-
-// The game this one is forked from (the buttons are on the title screen, next to the
-// leaderboard and stats pages)
+// The game this one is forked from (on the title screen, top right)
 static void forked_button_on_event(struct rr_ui_element *this,
                                    struct rr_game *game)
 {

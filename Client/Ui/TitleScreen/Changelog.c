@@ -182,27 +182,68 @@ static void changelog_animate(struct rr_ui_element *this, struct rr_game *game)
         0);
 }
 
+// a page with lines of text
+static void changelog_button_on_render(struct rr_ui_element *this,
+                                       struct rr_game *game)
+{
+    struct rr_renderer *renderer = game->renderer;
+    if (game->focused == this)
+        renderer->state.filter.amount = 0.2;
+    rr_renderer_scale(renderer, renderer->scale);
+    rr_renderer_set_fill(renderer, this->fill);
+    renderer->state.filter.amount += 0.2;
+    rr_renderer_begin_path(renderer);
+    rr_renderer_round_rect(renderer, -this->abs_width / 2,
+                           -this->abs_height / 2, this->abs_width,
+                           this->abs_height, 6);
+    rr_renderer_fill(renderer);
+    // the page, with its corner folded
+    rr_renderer_set_fill(renderer, 0xffffffff);
+    rr_renderer_begin_path(renderer);
+    rr_renderer_move_to(renderer, -10, -13);
+    rr_renderer_line_to(renderer, 4, -13);
+    rr_renderer_line_to(renderer, 10, -7);
+    rr_renderer_line_to(renderer, 10, 13);
+    rr_renderer_line_to(renderer, -10, 13);
+    rr_renderer_fill(renderer);
+    // the lines of text
+    rr_renderer_set_stroke(renderer, 0xff888888);
+    rr_renderer_set_line_width(renderer, 2.5);
+    rr_renderer_set_line_cap(renderer, 1);
+    rr_renderer_begin_path(renderer);
+    rr_renderer_move_to(renderer, -6, -6);
+    rr_renderer_line_to(renderer, 1, -6);
+    rr_renderer_move_to(renderer, -6, 0);
+    rr_renderer_line_to(renderer, 6, 0);
+    rr_renderer_move_to(renderer, -6, 6);
+    rr_renderer_line_to(renderer, 6, 6);
+    rr_renderer_stroke(renderer);
+}
+
 static void changelog_button_on_event(struct rr_ui_element *this,
                                       struct rr_game *game)
 {
-    struct rr_ui_labeled_button_metadata *data = this->data;
-    data->clickable = 1;
-    if (game->input_data->mouse_buttons_up_this_tick & 1 && game->pressed == this)
+    if (game->input_data->mouse_buttons_up_this_tick & 1)
+    {
+        if (game->pressed != this)
+            return;
         game->menu_open = game->menu_open == rr_game_menu_changelog
                               ? rr_game_menu_none
                               : rr_game_menu_changelog;
+    }
+    rr_ui_render_tooltip_below(this, game->changelog_tooltip, game);
     game->cursor = rr_game_cursor_pointer;
 }
 
+// an icon button on the top left, after the account button (Game.c)
 struct rr_ui_element *rr_ui_changelog_button_init()
 {
-    struct rr_ui_element *this =
-        rr_ui_labeled_button_init("Changelog", 30, NULL);
-    struct rr_ui_labeled_button_metadata *data = this->data;
-    data->clickable = 1;
+    struct rr_ui_element *this = rr_ui_element_init();
+    rr_ui_set_background(this, 0x80888888);
+    this->abs_width = this->abs_height = this->width = this->height = 40;
     this->on_event = changelog_button_on_event;
+    this->on_render = changelog_button_on_render;
     this->should_show = changelog_button_should_show;
-    rr_ui_set_background(this, 0xff5a9fdb);
     return this;
 }
 

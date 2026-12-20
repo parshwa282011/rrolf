@@ -38,6 +38,11 @@
 
 #define MAX_RX (64 * 1024)
 #define JOIN_WAIT_SECONDS 3
+// Guests (nobody logged in, rrolf/Client/Auth.c): their progress is kept here, in
+// memory only, while they play and for this long after they left (moving between
+// servers is a leave and a join), at most this many of them
+#define GUEST_KEEP_MS (30 * 60 * 1000)
+#define MAX_GUESTS 5000
 #define SLOTS 64
 // squads a game server reports, and how many all of them together are sent on
 #define DIR_PER_SERVER 64
@@ -122,6 +127,9 @@ struct player
     double lb_last[MS_LB_PARTERIA_BOARDS];
     int64_t pvp_best;
     struct ms_lb_counters lb_count;
+    // a guest: never saved, never on a board, forgotten GUEST_KEEP_MS after leaving
+    int guest;
+    int64_t left_ms;
 };
 
 struct join
@@ -434,7 +442,7 @@ static void snapshot(struct player const *p, struct ms_db_parteria *r)
 // being saved already, or who has nothing new
 static int batch_add_player(struct flush_batch *batch, struct player *p)
 {
-    if (p->deleted || p->flushing || p->version == p->flushed_version ||
+    if (p->guest || p->deleted || p->flushing || p->version == p->flushed_version ||
         batch->count >= MAX_BATCH)
         return 0;
     if (batch->count == 0)
@@ -644,6 +652,13 @@ static void player_left(struct player *p)
     if (p->conn != NULL)
         p->conn->uuids[p->pos][0] = 0;
     p->conn = NULL;
+    if (p->guest)
+    {
+        // kept a while for the next server of this tab, never saved
+        p->left_ms = ms_now_ms();
+        resolve_waiting();
+        return;
+    }
     if (p->deleted || (p->version == p->flushed_version && !p->flushing))
         free_player(p);
     else
@@ -687,6 +702,64 @@ static void read_loadout(struct ms_reader *r, cJSON *out)
     }
 }
 
+static int is_guest_join(char const *uuid, char const *pl_p)
+{
+    return strncmp(uuid, "00000000-", 9) == 0 && strncmp(pl_p, "guest:", 6) == 0 &&
+           strlen(pl_p) == 6 + 48;
+}
+
+// A guest: no account and nothing from the database. The first join makes a
+// fresh player (the starting petals of a new account) that only this tab can
+// come back to (its secret is the "PL-P"); nothing of it is ever saved
+static void join_guest(struct ms_gconn *c, char const *uuid, char const *secret,
+                       uint8_t pos, uint64_t nonce)
+{
+    struct player *p = find_player(uuid, c->view);
+    if (p != NULL && (!p->guest || strcmp(p->token, secret) != 0))
+    {
+        send_kick(c, pos, nonce);
+        return;
+    }
+    if (p == NULL)
+    {
+        int guests = 0;
+        for (struct player *q = players; q; q = q->next)
+            guests += q->guest;
+        if (guests >= MAX_GUESTS)
+        {
+            ms_log("games", "guest refused: %d guests already", guests);
+            send_kick(c, pos, nonce);
+            return;
+        }
+        p = calloc(1, sizeof *p);
+        p->view = c->view;
+        p->guest = 1;
+        ms_strlcpy(p->uuid, uuid, sizeof p->uuid);
+        ms_strlcpy(p->token, secret, sizeof p->token);
+        ms_strlcpy(p->username, "Guest", sizeof p->username);
+        for (int b = 0; b < MS_LB_PARTERIA_BOARDS; ++b)
+            p->lb_last[b] = -1;
+        p->petals = parse_object("{\"1:0\":5}");
+        p->failed_crafts = parse_object(NULL);
+        p->mob_kills = parse_object(NULL);
+        p->loadout = parse_object(NULL);
+        p->next = players;
+        players = p;
+    }
+    else if (p->conn != NULL)
+    {
+        // the same tab on another server already: that session ends
+        send_kick(p->conn, p->pos, p->nonce);
+        p->conn->uuids[p->pos][0] = 0;
+    }
+    p->conn = c;
+    p->pos = pos;
+    p->nonce = nonce;
+    ms_strlcpy(c->uuids[pos], uuid, MS_UUID_SIZE);
+    ms_log("games", "guest join %s on %s slot %u", uuid, c->alias, pos);
+    send_join_ok(c, p);
+}
+
 static void on_join(struct ms_gconn *c, struct ms_reader *r)
 {
     struct join *j = calloc(1, sizeof *j);
@@ -706,6 +779,16 @@ static void on_join(struct ms_gconn *c, struct ms_reader *r)
         return;
     }
     ms_strlcpy(j->uuid, uuid, sizeof j->uuid);
+    if (is_guest_join(j->uuid, j->pl_p))
+    {
+        // (not on a test server: those only take the logins of the real site)
+        if (c->is_test)
+            send_kick(c, j->pos, j->nonce);
+        else
+            join_guest(c, j->uuid, j->pl_p, j->pos, j->nonce);
+        free(j);
+        return;
+    }
     j->test = c->is_test;
     j->view = c->view;
     if (j->test)
@@ -1600,7 +1683,7 @@ void ms_games_tick()
         struct flush_batch *batch = calloc(1, sizeof *batch);
         for (struct player *p = players; p; p = p->next)
         {
-            if (p->flushing || p->version == p->flushed_version)
+            if (p->guest || p->flushing || p->version == p->flushed_version)
                 continue;
             if (p->conn != NULL && !round_due)
                 continue;
@@ -1621,6 +1704,14 @@ void ms_games_tick()
     } while (again);
     if (round_due && saving_round)
         last_batch_ms = now_ms;
+
+    // guests who left a while ago are forgotten
+    for (struct player *p = players, *next; p; p = next)
+    {
+        next = p->next;
+        if (p->guest && p->conn == NULL && now_ms - p->left_ms >= GUEST_KEEP_MS)
+            free_player(p);
+    }
 
     if (now_ms - last_count_log >= 15000)
     {
@@ -1643,7 +1734,7 @@ void ms_games_shutdown()
     int saved = 0;
     for (struct player *p = players; p; p = p->next)
     {
-        if (p->version == p->flushed_version)
+        if (p->guest || p->version == p->flushed_version)
             continue;
         struct ms_db_parteria r;
         snapshot(p, &r);

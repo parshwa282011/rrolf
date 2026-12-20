@@ -950,6 +950,29 @@ static int mg_lb_apply(struct ms_db *db, char const *board, char const *uuid,
     return result;
 }
 
+static int mg_lb_get(struct ms_db *db, char const *board, char const *uuid,
+                     double *score, char **extra)
+{
+    struct mg *mg = db->ctx;
+    char id[160];
+    snprintf(id, sizeof id, "%s:%s", board, uuid);
+    mongoc_client_t *client = mongoc_client_pool_pop(mg->pool);
+    mongoc_collection_t *c = coll(mg, client, "leaderboards");
+    bson_t *filter = BCON_NEW("_id", BCON_UTF8(id));
+    bson_t *doc = NULL;
+    int result = find_one(c, filter, &doc);
+    bson_destroy(filter);
+    if (result == MS_DB_OK)
+    {
+        *score = double_field(doc, "score");
+        *extra = json_of_field(doc, "extra", 0);
+        bson_destroy(doc);
+    }
+    mongoc_collection_destroy(c);
+    mongoc_client_pool_push(mg->pool, client);
+    return result;
+}
+
 static int mg_lb_rank(struct ms_db *db, char const *board, char const *uuid,
                       double *score, int64_t *rank)
 {
@@ -1044,8 +1067,7 @@ static int mg_account_search(struct ms_db *db, char const *prefix, int limit,
     }
     pattern[o] = 0;
     bson_t *filter = BCON_NEW("username_lower", "{", "$regex",
-                              BCON_UTF8(pattern), "}", "is_dev", "{", "$ne",
-                              BCON_BOOL(true), "}");
+                              BCON_UTF8(pattern), "}");
     bson_t *opts = BCON_NEW("sort", "{", "username_lower", BCON_INT32(1), "}",
                             "limit", BCON_INT32(limit));
     mongoc_cursor_t *cursor =
@@ -1058,6 +1080,7 @@ static int mg_account_search(struct ms_db *db, char const *prefix, int limit,
         ms_strlcpy(out[n].uuid, str_field(doc, "_id", ""), sizeof out[n].uuid);
         ms_strlcpy(out[n].username, str_field(doc, "username", ""),
                    sizeof out[n].username);
+        out[n].is_dev = bool_field(doc, "is_dev");
         ++n;
     }
     bson_error_t error;
@@ -1226,6 +1249,7 @@ struct ms_db *ms_db_mongo_open()
     db->lb_apply = mg_lb_apply;
     db->lb_apply_many = mg_lb_apply_many;
     db->lb_rank = mg_lb_rank;
+    db->lb_get = mg_lb_get;
     db->gardn_petal_stats = mg_gardn_petal_stats;
     db->account_page = mg_account_page;
     db->account_search = mg_account_search;

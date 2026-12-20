@@ -1154,6 +1154,33 @@ static int pg_lb_rank(struct ms_db *db, char const *board, char const *uuid,
     return result;
 }
 
+static int pg_lb_get(struct ms_db *db, char const *board, char const *uuid,
+                     double *score, char **extra)
+{
+    struct pg *pg = db->ctx;
+    int slot;
+    PGconn *c = acquire(pg, &slot);
+    char const *params[] = {board, uuid};
+    PGresult *r = run(pg, c,
+                      "SELECT score, extra::text FROM leaderboards.entries"
+                      " WHERE board = $1 AND uuid = $2",
+                      2, params);
+    int result;
+    if (PQresultStatus(r) != PGRES_TUPLES_OK)
+        result = log_failure("lb_get", r);
+    else if (PQntuples(r) == 0)
+        result = MS_DB_NOT_FOUND;
+    else
+    {
+        *score = atof(PQgetvalue(r, 0, 0));
+        *extra = strdup(PQgetvalue(r, 0, 1));
+        result = MS_DB_OK;
+    }
+    PQclear(r);
+    release(pg, slot);
+    return result;
+}
+
 static int pg_account_page(struct ms_db *db, int offset, int limit,
                            struct ms_db_account_ref *out)
 {
@@ -1213,7 +1240,7 @@ static int pg_account_search(struct ms_db *db, char const *prefix, int limit,
     char const *params[] = {pattern, lim};
     PGresult *r = run(pg, c,
                       "SELECT uuid, username, is_dev FROM accounts.accounts"
-                      " WHERE username_lower LIKE $1 AND NOT is_dev"
+                      " WHERE username_lower LIKE $1"
                       " ORDER BY username_lower LIMIT $2::int",
                       2, params);
     int result;
@@ -1230,7 +1257,7 @@ static int pg_account_search(struct ms_db *db, char const *prefix, int limit,
             ms_strlcpy(out[i].uuid, PQgetvalue(r, i, 0), sizeof out[i].uuid);
             ms_strlcpy(out[i].username, PQgetvalue(r, i, 1),
                        sizeof out[i].username);
-            out[i].is_dev = 0;
+            out[i].is_dev = PQgetvalue(r, i, 2)[0] == 't';
         }
         result = n;
     }
@@ -1282,6 +1309,7 @@ static struct ms_db *make_db(struct pg *pg)
     db->lb_apply = pg_lb_apply;
     db->lb_apply_many = pg_lb_apply_many;
     db->lb_rank = pg_lb_rank;
+    db->lb_get = pg_lb_get;
     db->gardn_petal_stats = pg_gardn_petal_stats;
     db->account_page = pg_account_page;
     db->account_search = pg_account_search;

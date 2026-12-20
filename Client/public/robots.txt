@@ -1,0 +1,13 @@
+# Parteria (game.parshwa.blog): search engines may crawl the games and their public pages.
+# The games open without a login (as a guest), so there is nothing to sign in to first.
+User-agent: *
+Allow: /
+# accounts: nothing to find there
+Disallow: /account
+Disallow: /link
+Disallow: /login
+Disallow: /signup
+# the stats page of whoever is logged in (the same page as /stats)
+Disallow: /status
+
+Sitemap: https://game.parshwa.blog/sitemap.xml

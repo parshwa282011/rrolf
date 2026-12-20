@@ -483,6 +483,11 @@ void rr_game_init(struct rr_game *this)
 #endif
                     rr_ui_ctf_toggle_button_init(),
                     rr_ui_fullscreen_toggle_button_init(),
+                    // the last of the row on every server (they hide in a game,
+                    // where the close button takes their place)
+                    rr_ui_changelog_button_init(),
+                    rr_ui_leaderboard_page_button_init(),
+                    rr_ui_stats_page_button_init(),
                     rr_ui_link_toggle(rr_ui_close_button_init(30, abandon_game_on_event), simulation_ready),
                     NULL
                 ),
@@ -497,11 +502,8 @@ void rr_game_init(struct rr_game *this)
                 rr_ui_h_container_init(rr_ui_container_init(), 10, 10,
                     rr_tutorial_target(this, rr_tutorial_target_cg_login, rr_ui_crazygames_login_button_init()),
                     rr_ui_crazygames_user_init(this),
-                    rr_ui_leaderboard_page_button_init(),
-                    rr_ui_stats_page_button_init(),
                     rr_ui_forked_from_button_init(),
                     rr_ui_dev_hacks_button_init(),
-                    rr_ui_changelog_button_init(),
                     rr_ui_gardn_toggle_button_init(),
                     // the Github and Discord buttons are off for now
                     rr_ui_github_toggle_button_init(),
@@ -553,6 +555,8 @@ void rr_game_init(struct rr_game *this)
                     rr_ui_v_container_init(rr_ui_container_init(), 0, 10,
                         rr_ui_v_container_init(rr_ui_container_init(), 0, 10,
                             rr_ui_text_init("Parteria", 96, 0xffffffff),
+                            // a guest is told that nothing is kept (Client/Auth.c)
+                            rr_ui_guest_notice_init(this),
                             rr_ui_h_container_init(
                                 rr_ui_container_init(), 0, 20,
                                 rr_ui_link_toggle(
@@ -812,9 +816,19 @@ void rr_game_init(struct rr_game *this)
         make_label_tooltip("We're open source!", 16)
     );
 
-    this->gardn_tooltip = rr_ui_container_add_element(
+    this->leaderboard_tooltip = rr_ui_container_add_element(
         this->window,
-        make_label_tooltip("Try the gardn project!", 16)
+        make_label_tooltip("Leaderboard", 16)
+    );
+
+    this->stats_tooltip = rr_ui_container_add_element(
+        this->window,
+        make_label_tooltip("Stats", 16)
+    );
+
+    this->changelog_tooltip = rr_ui_container_add_element(
+        this->window,
+        make_label_tooltip("Changelog", 16)
     );
 
     this->fullscreen_tooltip = rr_ui_container_add_element(

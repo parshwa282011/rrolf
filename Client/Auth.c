@@ -131,6 +131,41 @@ static void finish_login(struct rr_game *game, char const *uuid,
     rr_game_connect_socket(game);
 }
 
+#ifdef EMSCRIPTEN
+// No login in this browser: play as a guest. The guest id and its secret are
+// made for this tab (sessionStorage): the master keeps the progress in memory
+// while the tab plays and a little after, and never saves it. A guest id
+// starts with 00000000- and the secret with "guest:" (games.c on the master)
+static void guest_login(struct rr_game *game)
+{
+    // (a script of its own: EM_ASM does not take the regular expressions)
+    static char const script[] =
+        "(function () {"
+        "  var hex = function (n) { var a = new Uint8Array(n); crypto.getRandomValues(a);"
+        "    var o = ''; for (var i = 0; i < n; ++i) o += (a[i] < 16 ? '0' : '') + a[i].toString(16); return o; };"
+        "  var u = '', s = '';"
+        "  try { u = sessionStorage.getItem('guest_uuid') || ''; s = sessionStorage.getItem('guest_secret') || ''; } catch (e) {}"
+        "  if (!/^00000000-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(u) || !/^guest:[0-9a-f]{48}$/.test(s)) {"
+        "    var h = hex(12);"
+        "    u = '00000000-' + h.slice(0, 4) + '-4' + h.slice(4, 7) + '-' + '89ab'[parseInt(h[7], 16) & 3] +"
+        "        h.slice(8, 11) + '-' + h.slice(11, 23);"
+        "    s = 'guest:' + hex(24);"
+        "    try { sessionStorage.setItem('guest_uuid', u); sessionStorage.setItem('guest_secret', s); } catch (e) {}"
+        "  }"
+        "  return u + ' ' + s;"
+        "})()";
+    char uuid[64] = "", secret[128] = "";
+    char const *both = emscripten_run_script_string(script);
+    if (both == NULL || sscanf(both, "%63s %127s", uuid, secret) != 2)
+    {
+        set_message(game, "Could not start a guest game. Reload the page.");
+        return;
+    }
+    game->auth.guest = 1;
+    finish_login(game, uuid, "Guest", secret);
+}
+#endif
+
 void rr_auth_on_response(int status, char *uuid, char *pl_p, char *username)
 {
     struct rr_game *game = auth_game;
@@ -249,7 +284,8 @@ void rr_auth_start(struct rr_game *game)
         // PL-T + PL-P go to the master only; the game server gets the PL-P
         check_session();
     else
-        go_to_login("");
+        // nobody logged in here (a new player, a search engine): play as a guest
+        guest_login(game);
 #elif defined(RR_NATIVE)
     // the app logs in (the login page of the site) and answers with rr_auth_on_response
     game->auth.screen = rr_auth_screen_checking;
@@ -261,8 +297,24 @@ void rr_auth_start(struct rr_game *game)
 #endif
 }
 
+void rr_auth_login(struct rr_game *game)
+{
+#ifdef EMSCRIPTEN
+    go_to_login("");
+#elif defined(RR_NATIVE)
+    rr_auth_start(game);
+#endif
+}
+
 void rr_auth_link_discord(struct rr_game *game)
 {
+#ifdef EMSCRIPTEN
+    if (game->auth.guest)
+    {
+        go_to_login("");
+        return;
+    }
+#endif
 #ifdef EMSCRIPTEN
     // linking Discord, Google or Apple, an email, deleting the account: the account page
     EM_ASM({ window.location.href = "/account"; });

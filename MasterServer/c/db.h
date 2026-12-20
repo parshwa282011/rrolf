@@ -248,6 +248,10 @@ struct ms_db
     // (not listed) or MS_DB_ERROR
     int (*lb_rank)(struct ms_db *, char const *board, char const *uuid,
                    double *score, int64_t *rank);
+    // a player's entry on a board, listed or not: its score and the json kept
+    // with it (*extra is malloc'd). MS_DB_OK, MS_DB_NOT_FOUND or MS_DB_ERROR
+    int (*lb_get)(struct ms_db *, char const *board, char const *uuid,
+                  double *score, char **extra);
     // Counts every petal in the loadouts of all gardn saves (nothing, id 0, is
     // not counted), most copies first, at most `max` of them. `saves` and
     // `players` receive how many saves and how many accounts with saves there are.

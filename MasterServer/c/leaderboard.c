@@ -60,10 +60,16 @@ static struct board const BOARDS[] = {
     {"rr_kills", "rysteria", "Mob kills", "", "int",
      "Mobs killed in Parteria"},
     {"gardn_kills", "gardn", "Parshwaznia kills", "", "int", "Kills in Parshwaznia"},
-    {"gardn_best_score", "gardn", "Highest score", "", "int",
-     "Best score of a Parshwaznia save"},
+    // (gardn_best_score, the old board, mixed saves and deaths: it is not shown)
+    {"gardn_best_death", "gardn", "Highest score", "", "int",
+     "Best score a flower died with"},
     {"gardn_mythics", "gardn", "Mythics in saves", "", "int",
      "Mythic petals in all saves"},
+    // one entry a player, scored by their best; `extra` keeps their three best
+    // scores, each from a death or a save, and the page lists those (see
+    // ms_h_leaderboard)
+    {"gardn_top_scores", "gardn", "Top scores", "", "top3",
+     "The 3 best scores of every player, from deaths and saves"},
     // minigames (MS_LB_MG_WINS + mode, MS_LB_MG_PLAYED + mode), only counted
     // for matches that were started with the PIN
     {"mg_ctf_wins", "rysteria", "CTF wins", "", "int",
@@ -77,8 +83,13 @@ static struct board const BOARDS[] = {
     {"mg_tdm_played", "hidden", "TDM played", "", "int", ""},
     {"mg_has_played", "hidden", "Hide and seek played", "", "int", ""},
 };
-#define MS_LB_MG_WINS 10
-#define MS_LB_MG_PLAYED 13
+#define MS_LB_GARDN_KILLS MS_LB_PARTERIA_BOARDS
+#define MS_LB_GARDN_DEATH (MS_LB_PARTERIA_BOARDS + 1)
+#define MS_LB_GARDN_MYTHICS (MS_LB_PARTERIA_BOARDS + 2)
+#define MS_LB_GARDN_TOP (MS_LB_PARTERIA_BOARDS + 3)
+#define MS_LB_MG_WINS 11
+#define MS_LB_MG_PLAYED 14
+#define TOP_PER_PLAYER 3
 static char const *const MG_MODES[3] = {"ctf", "tdm", "has"};
 static char const *const GAME_IDS[2] = {"rysteria", "gardn"};
 #define BOARD_COUNT ((int)(sizeof BOARDS / sizeof *BOARDS))
@@ -254,39 +265,154 @@ int ms_lb_push_parteria(char const *uuid, char const *username,
 }
 
 int ms_lb_push_gardn(char const *uuid, uint64_t kills, int have_stats,
-                     uint64_t mythics, uint64_t best_score)
+                     uint64_t mythics)
 {
     struct ms_db_account a;
     if (MS_DB->account_get(MS_DB, ms_db_by_uuid, uuid, NULL, &a) != MS_DB_OK ||
         a.is_dev)
         return 0; // no such account, or one with everything: not on the boards
     char *extra = name_json(a.username);
-    int const kills_board = MS_LB_PARTERIA_BOARDS;
     struct ms_lb_batch batch = {0};
     if (kills > 0)
-        batch_add(&batch, kills_board, uuid, (double)kills, ms_lb_add, extra);
+        batch_add(&batch, MS_LB_GARDN_KILLS, uuid, (double)kills, ms_lb_add, extra);
     if (have_stats)
-    {
-        batch_add(&batch, kills_board + 1, uuid, (double)best_score, ms_lb_max, extra);
-        batch_add(&batch, kills_board + 2, uuid, (double)mythics, ms_lb_set, extra);
-    }
+        batch_add(&batch, MS_LB_GARDN_MYTHICS, uuid, (double)mythics, ms_lb_set,
+                  extra);
     int failed = ms_lb_batch_write(&batch);
     ms_lb_batch_free(&batch);
     free(extra);
     return failed ? -1 : 0;
 }
 
-int ms_lb_push_gardn_best(char const *uuid, uint64_t best_score)
+// ---- the top scores of gardn
+
+struct top_score
+{
+    double score;
+    char kind[8]; // "death" or "save"
+};
+
+static int top_score_cmp(void const *x, void const *y)
+{
+    struct top_score const *a = x, *b = y;
+    return a->score < b->score ? 1 : a->score > b->score ? -1 : 0;
+}
+
+// the scores in an entry's extra: {"name": ..., "top": [{"s": 123, "k": "death"}]}
+static int top_scores_of(cJSON const *extra, struct top_score *out, int max)
+{
+    int n = 0;
+    cJSON const *item;
+    cJSON_ArrayForEach(item, cJSON_GetObjectItemCaseSensitive(extra, "top"))
+    {
+        cJSON const *sc = cJSON_GetObjectItemCaseSensitive(item, "s");
+        char const *kind = ms_json_str(item, "k");
+        if (n == max || !cJSON_IsNumber(sc) || !(sc->valuedouble > 0) ||
+            kind == NULL || (strcmp(kind, "death") && strcmp(kind, "save")))
+            continue;
+        out[n].score = sc->valuedouble;
+        ms_strlcpy(out[n].kind, kind, sizeof out[n].kind);
+        ++n;
+    }
+    return n;
+}
+
+// read, merge and write back one player's entry: one at a time, so that two
+// reports of the same player do not lose one of them
+static pthread_mutex_t top_lock = PTHREAD_MUTEX_INITIALIZER;
+
+// `any_kind`: a score the player has already, of either kind, is not added
+// again (the start up scan: an old best score may have come from a save)
+static int top_scores_add(char const *uuid, char const *username,
+                          uint64_t const *scores, int count, char const *kind,
+                          int any_kind)
+{
+    if (MS_DB->lb_get == NULL)
+        return 0;
+    struct top_score all[TOP_PER_PLAYER + 64];
+    int n = 0;
+    pthread_mutex_lock(&top_lock);
+    double old_best = 0;
+    char *old_extra = NULL;
+    int rc = MS_DB->lb_get(MS_DB, BOARDS[MS_LB_GARDN_TOP].id, uuid, &old_best,
+                           &old_extra);
+    if (rc == MS_DB_ERROR)
+    {
+        pthread_mutex_unlock(&top_lock);
+        return -1;
+    }
+    if (rc == MS_DB_OK)
+    {
+        cJSON *e = cJSON_Parse(old_extra);
+        n = top_scores_of(e, all, TOP_PER_PLAYER);
+        cJSON_Delete(e);
+    }
+    free(old_extra);
+    int const before = n;
+    for (int i = 0; i < count && n < (int)(sizeof all / sizeof *all); ++i)
+    {
+        if (scores[i] == 0)
+            continue;
+        // the same score of the same kind is one (a report sent again)
+        int seen = 0;
+        for (int j = 0; j < n; ++j)
+            if (all[j].score == (double)scores[i] &&
+                (any_kind || strcmp(all[j].kind, kind) == 0))
+                seen = 1;
+        if (seen)
+            continue;
+        all[n].score = (double)scores[i];
+        ms_strlcpy(all[n].kind, kind, sizeof all[n].kind);
+        ++n;
+    }
+    int failed = 0;
+    if (n > before)
+    {
+        qsort(all, (size_t)n, sizeof *all, top_score_cmp);
+        if (n > TOP_PER_PLAYER)
+            n = TOP_PER_PLAYER;
+        cJSON *extra = cJSON_CreateObject();
+        cJSON_AddStringToObject(extra, "name",
+                                username && username[0] ? username : "?");
+        cJSON *top = cJSON_AddArrayToObject(extra, "top");
+        for (int i = 0; i < n; ++i)
+        {
+            cJSON *o = cJSON_CreateObject();
+            cJSON_AddNumberToObject(o, "s", all[i].score);
+            cJSON_AddStringToObject(o, "k", all[i].kind);
+            cJSON_AddItemToArray(top, o);
+        }
+        char *text = cJSON_PrintUnformatted(extra);
+        cJSON_Delete(extra);
+        failed = apply(MS_LB_GARDN_TOP, uuid, all[0].score, ms_lb_set, text);
+        free(text);
+    }
+    pthread_mutex_unlock(&top_lock);
+    return failed;
+}
+
+int ms_lb_gardn_scores(char const *uuid, uint64_t const *scores, int count,
+                       int death)
 {
     struct ms_db_account a;
-    if (best_score == 0 ||
+    if (count <= 0 ||
         MS_DB->account_get(MS_DB, ms_db_by_uuid, uuid, NULL, &a) != MS_DB_OK ||
         a.is_dev)
         return 0;
-    char *extra = name_json(a.username);
-    int failed = apply(MS_LB_PARTERIA_BOARDS + 1, uuid, (double)best_score,
-                       ms_lb_max, extra);
-    free(extra);
+    int failed = 0;
+    if (death)
+    {
+        uint64_t best = 0;
+        for (int i = 0; i < count; ++i)
+            if (scores[i] > best)
+                best = scores[i];
+        char *extra = name_json(a.username);
+        if (best > 0)
+            failed |= apply(MS_LB_GARDN_DEATH, uuid, (double)best, ms_lb_max, extra);
+        free(extra);
+    }
+    failed |= top_scores_add(uuid, a.username, scores, count,
+                             death ? "death" : "save", 0);
     return failed ? -1 : 0;
 }
 
@@ -326,21 +452,34 @@ static void verify_run(void *arg)
                     ++v->corrected;
             }
             ms_db_parteria_free(&rys);
-            // gardn: the best of the saves still there; the player's kills and
-            // the rarity of their petals only gardn knows, it reports them
+            // gardn, first: the score of the old board (gardn_best_score, no
+            // longer shown) counts as a death, for "Highest score" and the top
+            // scores. Again at every start: both only keep what is larger/new
+            double old_best = 0;
+            char *old_extra = NULL;
+            if (MS_DB->lb_get != NULL &&
+                MS_DB->lb_get(MS_DB, "gardn_best_score", a->uuid, &old_best,
+                              &old_extra) == MS_DB_OK &&
+                old_best >= 1 && old_best < 4294967296.0)
+            {
+                uint64_t best = (uint64_t)old_best;
+                char *extra = name_json(a->username);
+                apply(MS_LB_GARDN_DEATH, a->uuid, (double)best, ms_lb_max, extra);
+                free(extra);
+                top_scores_add(a->uuid, a->username, &best, 1, "death", 0);
+            }
+            free(old_extra);
+            // then the saves still there, as saves; the player's kills and the
+            // rarity of their petals only gardn knows, it reports them
             struct ms_db_gsave *saves = calloc(MS_GARDN_MAX_SAVES, sizeof *saves);
             int count = MS_DB->gardn_list(MS_DB, a->uuid, saves, MS_GARDN_MAX_SAVES);
             if (count > 0)
             {
-                uint64_t best = 0;
+                // the saves there are count for the top scores (as saves)
+                uint64_t scores[MS_GARDN_MAX_SAVES];
                 for (int s = 0; s < count; ++s)
-                    if (saves[s].score > best)
-                        best = saves[s].score;
-                char *extra = name_json(a->username);
-                if (best > 0)
-                    apply(MS_LB_PARTERIA_BOARDS + 1, a->uuid, (double)best,
-                          ms_lb_max, extra);
-                free(extra);
+                    scores[s] = saves[s].score;
+                top_scores_add(a->uuid, a->username, scores, count, "save", 1);
                 ms_db_gsave_free(saves, count);
             }
             free(saves);
@@ -431,6 +570,57 @@ static char const *name_of(char const *extra_json, char *out, size_t size)
     return out;
 }
 
+// The rows of a "top3" board: the three best scores of every listed player,
+// best first, at most TOP_SIZE. Listing the TOP_SIZE players with the best
+// scores is enough: a row of a player who is not among them has TOP_SIZE
+// players' best scores above it. Each row says what it came from ("kind").
+static void add_top_rows(cJSON *entries, int b, char const *me)
+{
+    struct row
+    {
+        struct top_score t;
+        int player;
+    } rows[TOP_SIZE * TOP_PER_PLAYER];
+    char names[TOP_SIZE][65];
+    int n = 0;
+    for (int i = 0; i < cache.count[b]; ++i)
+    {
+        struct ms_db_lb_entry const *e = &cache.top[b][i];
+        name_of(e->extra, names[i], sizeof names[i]);
+        cJSON *extra = e->extra ? cJSON_Parse(e->extra) : NULL;
+        struct top_score top[TOP_PER_PLAYER];
+        int k = top_scores_of(extra, top, TOP_PER_PLAYER);
+        cJSON_Delete(extra);
+        for (int j = 0; j < k; ++j)
+        {
+            rows[n].t = top[j];
+            rows[n].player = i;
+            ++n;
+        }
+    }
+    // best first; equal scores keep the order of the players
+    for (int i = 1; i < n; ++i)
+        for (int j = i; j > 0 && rows[j].t.score > rows[j - 1].t.score; --j)
+        {
+            struct row tmp = rows[j];
+            rows[j] = rows[j - 1];
+            rows[j - 1] = tmp;
+        }
+    if (n > TOP_SIZE)
+        n = TOP_SIZE;
+    for (int i = 0; i < n; ++i)
+    {
+        cJSON *row = cJSON_CreateObject();
+        cJSON_AddNumberToObject(row, "rank", i + 1);
+        cJSON_AddStringToObject(row, "name", names[rows[i].player]);
+        cJSON_AddNumberToObject(row, "score", rows[i].t.score);
+        cJSON_AddStringToObject(row, "kind", rows[i].t.kind);
+        if (me[0] && strcmp(cache.top[b][rows[i].player].uuid, me) == 0)
+            cJSON_AddBoolToObject(row, "me", 1);
+        cJSON_AddItemToArray(entries, row);
+    }
+}
+
 // GET /leaderboard?game=rysteria|gardn&me=<uuid>
 // Every board of the game (both games without `game`), the best ten of each and
 // (when `me` is given) where that player stands. uuids of others are never sent.
@@ -476,6 +666,12 @@ void ms_h_leaderboard(struct ms_req *req, struct ms_res *res)
             cJSON_AddStringToObject(board, "note", BOARDS[b].note);
             cJSON_AddStringToObject(board, "format", BOARDS[b].format);
             cJSON *entries = cJSON_AddArrayToObject(board, "entries");
+            if (strcmp(BOARDS[b].format, "top3") == 0)
+            {
+                add_top_rows(entries, b, me);
+                cJSON_AddItemToArray(boards, board);
+                continue;
+            }
             for (int i = 0; i < cache.count[b]; ++i)
             {
                 struct ms_db_lb_entry const *e = &cache.top[b][i];
@@ -506,6 +702,9 @@ void ms_h_leaderboard(struct ms_req *req, struct ms_res *res)
                 char const *id = ms_json_str(board, "id");
                 double score = 0;
                 int64_t rank = 0;
+                char const *format = ms_json_str(board, "format");
+                if (format != NULL && strcmp(format, "top3") == 0)
+                    continue;
                 if (id != NULL &&
                     MS_DB->lb_rank(MS_DB, id, me, &score, &rank) == MS_DB_OK)
                 {
@@ -535,7 +734,8 @@ static double board_score(int board, char const *uuid, int64_t *rank)
 // GET /profile?uuid=<uuid> or ?name=<username>
 // What anybody may see of an account: name, level, the numbers of the
 // leaderboards with the place on each, the loadout and the minigames record.
-// No email, no links, no tokens. The stats page links to it by uuid.
+// No email, no links, no tokens. The stats page links to it by uuid. Developer
+// accounts have a profile too, marked "dev" (they stay off the boards).
 void ms_h_profile(struct ms_req *req, struct ms_res *res)
 {
     char uuid[64], name[80];
@@ -561,7 +761,7 @@ void ms_h_profile(struct ms_req *req, struct ms_res *res)
         ms_res_error(res, 500, "server_error", NULL);
         return;
     }
-    if (rc != MS_DB_OK || a.is_dev)
+    if (rc != MS_DB_OK)
     {
         ms_res_error(res, 404, "not_found", NULL);
         return;
@@ -575,6 +775,8 @@ void ms_h_profile(struct ms_req *req, struct ms_res *res)
     cJSON_AddBoolToObject(root, "ok", 1);
     cJSON_AddStringToObject(root, "uuid", a.uuid);
     cJSON_AddStringToObject(root, "name", a.username);
+    if (a.is_dev)
+        cJSON_AddBoolToObject(root, "dev", 1);
     cJSON_AddNumberToObject(root, "created", (double)a.created_at);
     cJSON_AddNumberToObject(root, "level",
                             have_rys ? floor(level_score(rys.xp)) : 1);
@@ -665,6 +867,8 @@ void ms_h_profile_search(struct ms_req *req, struct ms_res *res)
         cJSON *row = cJSON_CreateObject();
         cJSON_AddStringToObject(row, "uuid", found[i].uuid);
         cJSON_AddStringToObject(row, "name", found[i].username);
+        if (found[i].is_dev)
+            cJSON_AddBoolToObject(row, "dev", 1);
         cJSON_AddItemToArray(list, row);
     }
     ms_res_json(res, 200, root);

@@ -233,14 +233,15 @@ double RR_HELL_CREEK_MOB_ID_RARITY_COEFFICIENTS[rr_mob_id_max] = {
     25,   //edmo
 };
 
-// Fern and bush are common, the tree is rare. Beehives and ant holes are not
+// Relative weights: fern and tree ~1 (rare), ant/fighter bee/honeybee 30, lanternfly/bush 40,
+// spider/dragonfly/house centipede 50, beetle/mantis in between. Beehives and ant holes are not
 // here on purpose: they only appear where a tree, bush or fern dies
 // (Shared/Component/Mob.c)
 double RR_GARDEN_MOB_ID_RARITY_COEFFICIENTS[rr_mob_id_max] = {
     0,    //tric
     0,    //trex
-    3,   //fern
-    0.5,  //tree
+    10,   //fern
+    10,   //tree
     0,    //pter
     0,    //dako
     0,    //pachy
@@ -249,24 +250,24 @@ double RR_GARDEN_MOB_ID_RARITY_COEFFICIENTS[rr_mob_id_max] = {
     0,    //meteor
     0,    //quetz
     0,    //edmo
-    15,   //ant
-    15,   //fighter bee
-    15,   //dragonfly
-    15,   //honeybee
+    30,   //ant
+    30,   //fighter bee
+    50,   //dragonfly
+    30,   //honeybee
     0,    //beehive
-    15,   //spider
-    15,   //house centipede
-    15,   //lanternfly
+    50,   //spider
+    50,   //house centipede
+    40,   //lanternfly
     0,    //queen bee
     0,    //beehive core
-    3,   //bush
+    40,   //bush
     0,    //ant hole
     0,    //queen ant
     0,    //ant egg
     0,    //baby ant
     0,    //snail
-    6,    //beetle
-    5,    //mantis
+    20,   //beetle
+    20,   //mantis
 };
 
 struct rr_petal_rarity_scale RR_PETAL_RARITY_SCALE[rr_rarity_id_max] = {
@@ -706,10 +707,10 @@ RR_DEFINE_MAZE(HELL_CREEK, 80) = {
 {_,m,m,m,_,M,M,M,_,M,M,M,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,E,E,_,l,l,_,l,_,l,_,L,_}, // 18
 {_,m,_,m,m,m,_,M,M,M,M,M,_,e,e,e,e,e,e,e,e,_,E,E,E,E,E,E,E,_,_,_,l,l,l,_,l,L,L,_}, // 19
 {_,m,_,_,_,_,_,_,_,_,_,_,_,e,e,e,e,e,_,_,e,E,E,_,_,_,_,_,E,E,_,l,l,_,_,_,_,_,_,_}, // 20
-{_,m,m,m,L,L,L,_,l,l,l,l,_,_,_,_,e,e,e,_,_,_,_,_,R,R,R,_,_,E,E,l,_,_,U,U,U,U,U,_}, // 21
-{_,_,_,_,_,_,L,_,l,l,l,l,l,l,l,_,_,e,e,e,e,e,R,R,R,R,R,R,_,_,E,_,_,_,U,U,_,_,U,_}, // 22
-{_,L,L,_,L,L,L,_,_,_,_,l,l,_,l,l,_,_,_,e,_,_,_,_,_,R,R,R,R,_,_,_,r,_,_,r,r,_,U,_}, // 23
-{_,_,L,_,_,L,_,_,l,l,_,_,l,l,l,l,l,_,e,e,e,_,c,c,_,_,R,R,R,R,R,R,r,r,_,r,r,_,U,_}, // 24
+{_,m,m,m,L,L,L,_,m,m,m,m,_,_,_,_,e,e,e,_,_,_,_,_,R,R,R,_,_,E,E,l,_,_,U,U,U,U,U,_}, // 21
+{_,_,_,_,_,_,L,_,m,m,m,m,m,m,L,_,_,e,e,e,e,e,R,R,R,R,R,R,_,_,E,_,_,_,U,U,_,_,U,_}, // 22
+{_,L,L,_,L,L,L,_,_,_,_,m,m,_,L,L,_,_,_,e,_,_,_,_,_,R,R,R,R,_,_,_,r,_,_,r,r,_,U,_}, // 23
+{_,_,L,_,_,L,_,_,l,l,_,_,L,L,L,L,L,_,e,e,e,_,c,c,_,_,R,R,R,R,R,R,r,r,_,r,r,_,U,_}, // 24
 {_,_,L,L,L,L,_,l,l,l,l,_,l,_,l,_,l,_,e,e,e,_,c,c,c,_,_,_,_,_,_,_,r,r,_,_,r,_,U,_}, // 25
 {_,l,L,_,_,_,_,l,l,l,l,_,l,l,l,l,l,_,_,e,_,_,_,c,_,_,C,_,C,C,u,_,_,r,r,r,r,_,U,_}, // 26
 {_,l,_,_,l,l,_,_,_,l,_,_,l,_,l,l,_,_,e,e,_,_,_,C,C,_,C,C,C,_,u,u,_,_,_,_,_,_,U,_}, // 27

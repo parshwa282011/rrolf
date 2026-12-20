@@ -20,6 +20,8 @@ along with this program.  If not, see <https://www.gnu.org/licenses/>.
 <head>
 <meta charset="utf-8">
 <title>Parteria Stats</title>
+<meta name="description" content="Look up any Parteria player: level, leaderboard places, PvP record, minigame wins and loadout.">
+<meta name="theme-color" content="#1ea761">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- the phone apps show this page full screen: keep the text out of the notch, the colour goes to the edges -->
 <style>
@@ -105,6 +107,9 @@ header nav { margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; }
     background: rgba(0, 0, 0, 0.3); outline: none; }
 #q::placeholder { color: rgba(255, 255, 255, 0.6); }
 #results { list-style: none; margin: -8px 0 18px; display: none; background: rgba(8, 60, 32, 0.7); border: 2px solid var(--panel-line); border-radius: 14px; overflow: hidden; }
+/* a developer account */
+.dev-tag { display: inline-block; margin-left: 10px; padding: 3px 8px; border-radius: 7px; font-size: 13px; line-height: 1; vertical-align: middle;
+    background: #9d7bf0; color: #fff; border: 2px solid #222; text-shadow: none; letter-spacing: 1px; }
 #results li a { display: block; padding: 9px 16px; color: #fff; text-decoration: none; }
 #results li a:hover { background: rgba(255, 255, 255, 0.18); }
 #results li.none { padding: 9px 16px; opacity: 0.7; font-weight: 400; }
@@ -235,7 +240,8 @@ function slotHtml(entry) {
 function render(p) {
     document.title = p.name + " - Parteria Stats";
     const link = location.origin + "/stats?uuid=" + p.uuid;
-    let h = '<section class="panel who"><div><h2 class="outline">' + esc(p.name) + "</h2><small>Joined " +
+    let h = '<section class="panel who"><div><h2 class="outline">' + esc(p.name) +
+        (p.dev ? '<span class="dev-tag" title="A developer account: it is not on the leaderboards">DEV</span>' : "") + "</h2><small>Joined " +
         (p.created ? new Date(p.created * 1000).toLocaleDateString() : "?") + "</small></div>" +
         '<div class="lvl">' + num(p.level) + "<small>LEVEL</small></div>" +
         '<button class="btn alt" id="share" type="button">Copy link</button></section>';
@@ -299,7 +305,7 @@ async function search(immediate) {
         const r = await api("/profile/search?q=" + encodeURIComponent(q));
         if (mine !== seq) return;
         list.innerHTML = r.results.length
-            ? r.results.map((x) => '<li><a href="/stats?uuid=' + x.uuid + '">' + esc(x.name) + "</a></li>").join("")
+            ? r.results.map((x) => '<li><a href="/stats?uuid=' + x.uuid + '">' + esc(x.name) + (x.dev ? '<span class="dev-tag">DEV</span>' : "") + "</a></li>").join("")
             : '<li class="none">Nobody has a name that starts like that.</li>';
         list.style.display = "block";
         if (immediate && r.results.length === 1) location.href = "/stats?uuid=" + r.results[0].uuid;

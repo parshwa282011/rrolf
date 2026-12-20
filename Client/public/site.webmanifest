@@ -1,0 +1,15 @@
+{
+    "name": "Parteria",
+    "short_name": "Parteria",
+    "description": "Rysteria, RROLF, Gardn and more free multiplayer games in your browser.",
+    "start_url": "/",
+    "scope": "/",
+    "display": "fullscreen",
+    "orientation": "landscape",
+    "background_color": "#1ea761",
+    "theme_color": "#1ea761",
+    "icons": [
+        { "src": "/logo-120.png", "sizes": "120x120", "type": "image/png" },
+        { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+    ]
+}

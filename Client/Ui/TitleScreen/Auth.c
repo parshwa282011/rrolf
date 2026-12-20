@@ -24,6 +24,7 @@
 
 #include <Client/Auth.h>
 #include <Client/Game.h>
+#include <Client/InputData.h>
 #include <Client/Ui/Engine.h>
 
 static uint8_t overlay_visible(struct rr_ui_element *this, struct rr_game *game)
@@ -50,5 +51,39 @@ struct rr_ui_element *rr_ui_auth_container_init(struct rr_game *game)
     struct rr_ui_element *this = rr_ui_set_justify(panel, 0, 0);
     this->should_show = overlay_visible;
     this->animate = rr_ui_instant_hide_animate;
+    return this;
+}
+
+// The warning for a guest (nobody logged in in this browser, Client/Auth.c): the
+// progress lives only as long as this tab, and a button to the log in page
+static uint8_t guest_should_show(struct rr_ui_element *this, struct rr_game *game)
+{
+    return game->auth.guest && !game->simulation_ready;
+}
+
+static void guest_login_on_event(struct rr_ui_element *this, struct rr_game *game)
+{
+    struct rr_ui_labeled_button_metadata *data = this->data;
+    if (game->input_data->mouse_buttons_up_this_tick & 1 && game->pressed == this)
+        rr_auth_login(game);
+    game->cursor = rr_game_cursor_pointer;
+    data->clickable = 1;
+}
+
+struct rr_ui_element *rr_ui_guest_notice_init(struct rr_game *game)
+{
+    struct rr_ui_element *button =
+        rr_ui_labeled_button_init("Log in to save", 26, NULL);
+    button->on_event = guest_login_on_event;
+    rr_ui_set_background(button, 0xff1dd129);
+    struct rr_ui_element *this = rr_ui_h_container_init(
+        rr_ui_container_init(), 0, 12,
+        rr_ui_v_container_init(
+            rr_ui_container_init(), 0, 4,
+            rr_ui_text_init("Playing as a guest: nothing is saved.", 18, 0xffffe066),
+            rr_ui_text_init("Your progress is lost when this tab closes.", 14, 0xffffffff),
+            NULL),
+        button, NULL);
+    this->should_show = guest_should_show;
     return this;
 }
