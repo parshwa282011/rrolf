@@ -41,6 +41,8 @@ struct rr_component_mob
     RR_CLIENT_ONLY(uint8_t counted_as_killed;)
     uint8_t player_spawned : 1;
     RR_SERVER_ONLY(uint8_t no_drop : 1;)
+    // put there with the summon of the developer menu (they are counted, see Server.c)
+    RR_SERVER_ONLY(uint8_t dev_summoned : 1;)
     // the boss tag (Server/System/Boss.c): 10x health, 2x damage, 5x size, and an ability
     uint8_t boss : 1;
     RR_SERVER_ONLY(uint16_t boss_ticks;)

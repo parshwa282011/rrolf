@@ -79,6 +79,12 @@ void rr_server_init(struct rr_server *);
 void rr_server_client_create_player_info(struct rr_server *,
                                          struct rr_server_client *);
 void rr_server_free(struct rr_server *);
+// the /tp chat command of a developer: brings the player with that nickname or
+// account name (any case, the start of it is enough) to the developer. Writes
+// what happened to `reply`, returns 1 if somebody was moved
+uint8_t rr_server_dev_bring_player(struct rr_server *,
+                                   struct rr_server_client *, char const *name,
+                                   char *reply, size_t reply_size);
 
 uint8_t rr_client_create_squad(struct rr_server *, struct rr_server_client *);
 uint8_t rr_client_find_squad(struct rr_server *, struct rr_server_client *);

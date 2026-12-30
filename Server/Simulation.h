@@ -24,3 +24,12 @@ int rr_simulation_entity_alive(struct rr_simulation *,
                                EntityHash); // stricter version
 
 EntityHash rr_simulation_get_entity_hash(struct rr_simulation *, EntityIdx);
+
+// How many flowers are in each ant hole and beehive. Counted once at the start
+// of every tick (rr_system_collision_detection_tick)
+void rr_simulation_count_occupants(struct rr_simulation *);
+// Is this mob in an ant hole or a beehive that nobody is in? Nobody can see it
+// or reach it, so for as long as that is so it is left out of the tick: it does
+// not move, think, hatch or touch anything, and it picks up where it was when
+// somebody comes in
+uint8_t rr_simulation_mob_asleep(struct rr_simulation *, EntityIdx);

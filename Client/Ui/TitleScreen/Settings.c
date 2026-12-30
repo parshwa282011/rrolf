@@ -140,6 +140,61 @@ static struct rr_ui_element *region_join_button_init()
     return this;
 }
 
+// The button of "Hide drops": each click goes one rarity further, from Off (every
+// drop is drawn) to Below Divine (only Divine ones are). What is hidden is only not
+// drawn: the drop is there for the server, and gets picked up as always
+static void hide_drops_button_on_event(struct rr_ui_element *this,
+                                       struct rr_game *game)
+{
+    if (game->input_data->mouse_buttons_up_this_tick & 1)
+        game->cache.hide_drops_below =
+            (game->cache.hide_drops_below + 1) % rr_rarity_id_max;
+    game->cursor = rr_game_cursor_pointer;
+}
+
+static void hide_drops_button_on_render(struct rr_ui_element *this,
+                                        struct rr_game *game)
+{
+    struct rr_renderer *renderer = game->renderer;
+    if (rr_ui_mouse_over(this, game))
+        rr_renderer_add_color_filter(renderer, 0xff000000, 0.2);
+    uint8_t below = game->cache.hide_drops_below;
+    char text[32];
+    if (below == 0 || below >= rr_rarity_id_max)
+        snprintf(text, sizeof text, "Off");
+    else
+        snprintf(text, sizeof text, "Below %s", RR_RARITY_NAMES[below]);
+    rr_renderer_scale(renderer, renderer->scale);
+    rr_renderer_set_fill(renderer, 0x80555555);
+    rr_renderer_begin_path(renderer);
+    rr_renderer_round_rect(renderer, -this->abs_width / 2,
+                           -this->abs_height / 2, this->abs_width,
+                           this->abs_height, 6);
+    rr_renderer_fill(renderer);
+    rr_renderer_set_text_baseline(renderer, 1);
+    rr_renderer_set_text_align(renderer, 1);
+    renderer->state.filter.amount = 0;
+    rr_renderer_set_fill(renderer, below == 0 || below >= rr_rarity_id_max
+                                       ? 0xffffffff
+                                       : RR_RARITY_COLORS[below]);
+    rr_renderer_set_stroke(renderer, 0xff222222);
+    rr_renderer_set_text_size(renderer, this->abs_height / 2);
+    rr_renderer_set_line_width(renderer, this->abs_height / 2 * 0.12);
+    rr_renderer_begin_path(renderer);
+    rr_renderer_stroke_text(renderer, text, 0, 0);
+    rr_renderer_fill_text(renderer, text, 0, 0);
+}
+
+static struct rr_ui_element *hide_drops_button_init()
+{
+    struct rr_ui_element *this = rr_ui_element_init();
+    this->abs_width = this->width = 110;
+    this->abs_height = this->height = 22;
+    this->on_render = hide_drops_button_on_render;
+    this->on_event = hide_drops_button_on_event;
+    return this;
+}
+
 // Crazygames' reviewers need to see the interface, so the setting does not
 // exist there. The mode is fixed before the game starts, so the row is simply
 // not built.
@@ -352,6 +407,12 @@ struct rr_ui_element *rr_ui_settings_container_init(struct rr_game *game)
                                 NULL),
                                 rr_ui_text_init("[O]", 15, 0xffffffff),
                             10),
+                        rr_ui_set_justify(
+                            rr_ui_h_container_init(
+                                rr_ui_container_init(), 0, 10,
+                                rr_ui_text_init("Hide drops", 15, 0xffffffff),
+                                hide_drops_button_init(), NULL),
+                            -1, -1),
                         hide_ui_row_init(game),
                         rr_ui_set_justify(
                             rr_ui_h_container_init(

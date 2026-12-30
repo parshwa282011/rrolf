@@ -1062,78 +1062,83 @@ void rr_game_websocket_on_event_function(enum rr_websocket_event_type type,
             this->socket_error = 0;
             this->joined_squad = 1;
 
-            this->kick_vote_pos = proto_bug_read_uint8(&encoder, "kick vote");
-            for (uint32_t i = 0; i < RR_SQUAD_MEMBER_COUNT; ++i)
+            // The squad part (members, loadouts, ...) only comes when it is not the
+            // one this client has (see rr_server_client_broadcast_update)
+            if (proto_bug_read_uint8(&encoder, "squad part changed"))
             {
-                this->squad.squad_members[i].in_use =
-                    proto_bug_read_uint8(&encoder, "bitbit");
-                if (this->squad.squad_members[i].in_use == 0)
-                    continue;
-                this->squad.squad_members[i].playing =
-                    proto_bug_read_uint8(&encoder, "ready");
-                this->squad.squad_members[i].disconnected =
-                    proto_bug_read_uint8(&encoder, "disconnected");
-                this->squad.squad_members[i].blocked =
-                    proto_bug_read_uint8(&encoder, "blocked");
-                this->squad.squad_members[i].is_dev =
-                    proto_bug_read_uint8(&encoder, "is_dev");
-                uint8_t kick_vote_count =
-                    proto_bug_read_uint8(&encoder, "kick votes");
-                if (this->squad.squad_members[i].kick_vote_count !=
-                    kick_vote_count)
+                this->kick_vote_pos = proto_bug_read_uint8(&encoder, "kick vote");
+                for (uint32_t i = 0; i < RR_SQUAD_MEMBER_COUNT; ++i)
                 {
-                    this->squad.squad_members[i].kick_vote_count =
-                        kick_vote_count;
-                    sprintf(this->squad.squad_members[i].kick_text, "%u/%u",
-                            kick_vote_count, RR_SQUAD_MEMBER_COUNT - 1);
-                    if (this->kick_vote_pos == i)
-                        rr_ui_set_background(
-                            this->squad.squad_members[i].kick_text_el,
-                            0xffff4444);
-                    else
-                        rr_ui_set_background(
-                            this->squad.squad_members[i].kick_text_el,
-                            0xffffffff);
+                    this->squad.squad_members[i].in_use =
+                        proto_bug_read_uint8(&encoder, "bitbit");
+                    if (this->squad.squad_members[i].in_use == 0)
+                        continue;
+                    this->squad.squad_members[i].playing =
+                        proto_bug_read_uint8(&encoder, "ready");
+                    this->squad.squad_members[i].disconnected =
+                        proto_bug_read_uint8(&encoder, "disconnected");
+                    this->squad.squad_members[i].blocked =
+                        proto_bug_read_uint8(&encoder, "blocked");
+                    this->squad.squad_members[i].is_dev =
+                        proto_bug_read_uint8(&encoder, "is_dev");
+                    uint8_t kick_vote_count =
+                        proto_bug_read_uint8(&encoder, "kick votes");
+                    if (this->squad.squad_members[i].kick_vote_count !=
+                        kick_vote_count)
+                    {
+                        this->squad.squad_members[i].kick_vote_count =
+                            kick_vote_count;
+                        sprintf(this->squad.squad_members[i].kick_text, "%u/%u",
+                                kick_vote_count, RR_SQUAD_MEMBER_COUNT - 1);
+                        if (this->kick_vote_pos == i)
+                            rr_ui_set_background(
+                                this->squad.squad_members[i].kick_text_el,
+                                0xffff4444);
+                        else
+                            rr_ui_set_background(
+                                this->squad.squad_members[i].kick_text_el,
+                                0xffffffff);
+                    }
+                    uint32_t level = proto_bug_read_varuint(&encoder, "level");
+                    float health = RR_MAX_HEALTH_FROM_LEVEL(this->selected_biome,
+                                                            level);
+                    float damage = 0.1 * health;
+                    this->squad.squad_members[i].level = level;
+                    sprintf(this->squad.squad_members[i].level_text, "%u", level);
+                    rr_sprintf(this->squad.squad_members[i].health_text, health);
+                    rr_sprintf(this->squad.squad_members[i].damage_text, damage);
+                    proto_bug_read_string(&encoder,
+                                          this->squad.squad_members[i].nickname, 16,
+                                          "nickname");
+                    rr_filter_censor(this->squad.squad_members[i].nickname);
+                    proto_bug_read_string(&encoder,
+                                          this->squad.squad_members[i].role, 16,
+                                          "role");
+                    proto_bug_read_string(&encoder,
+                                          this->squad.squad_members[i].uuid, 37,
+                                          "uuid");
+                    proto_bug_read_string(&encoder,
+                                          this->squad.squad_members[i].discord, 20,
+                                          "discord");
+                    for (uint32_t j = 0; j < RR_MAX_SLOT_COUNT * 2; ++j)
+                    {
+                        this->squad.squad_members[i].loadout[j].id =
+                            proto_bug_read_uint8(&encoder, "id");
+                        this->squad.squad_members[i].loadout[j].rarity =
+                            proto_bug_read_uint8(&encoder, "rar");
+                    }
                 }
-                uint32_t level = proto_bug_read_varuint(&encoder, "level");
-                float health = RR_MAX_HEALTH_FROM_LEVEL(this->selected_biome,
-                                                        level);
-                float damage = 0.1 * health;
-                this->squad.squad_members[i].level = level;
-                sprintf(this->squad.squad_members[i].level_text, "%u", level);
-                rr_sprintf(this->squad.squad_members[i].health_text, health);
-                rr_sprintf(this->squad.squad_members[i].damage_text, damage);
-                proto_bug_read_string(&encoder,
-                                      this->squad.squad_members[i].nickname, 16,
-                                      "nickname");
-                rr_filter_censor(this->squad.squad_members[i].nickname);
-                proto_bug_read_string(&encoder,
-                                      this->squad.squad_members[i].role, 16,
-                                      "role");
-                proto_bug_read_string(&encoder,
-                                      this->squad.squad_members[i].uuid, 37,
-                                      "uuid");
-                proto_bug_read_string(&encoder,
-                                      this->squad.squad_members[i].discord, 20,
-                                      "discord");
-                for (uint32_t j = 0; j < RR_MAX_SLOT_COUNT * 2; ++j)
-                {
-                    this->squad.squad_members[i].loadout[j].id =
-                        proto_bug_read_uint8(&encoder, "id");
-                    this->squad.squad_members[i].loadout[j].rarity =
-                        proto_bug_read_uint8(&encoder, "rar");
-                }
+                this->squad.squad_index = proto_bug_read_uint8(&encoder, "sqidx");
+                this->squad.squad_owner = proto_bug_read_uint8(&encoder, "sqown");
+                this->squad.squad_pos = proto_bug_read_uint8(&encoder, "sqpos");
+                this->squad.squad_private =
+                    proto_bug_read_uint8(&encoder, "private");
+                this->squad.squad_expose_code =
+                    proto_bug_read_uint8(&encoder, "expose_code");
+                this->selected_biome = proto_bug_read_uint8(&encoder, "biome");
+                proto_bug_read_string(&encoder, this->squad.squad_code, 16,
+                                      "squad code");
             }
-            this->squad.squad_index = proto_bug_read_uint8(&encoder, "sqidx");
-            this->squad.squad_owner = proto_bug_read_uint8(&encoder, "sqown");
-            this->squad.squad_pos = proto_bug_read_uint8(&encoder, "sqpos");
-            this->squad.squad_private =
-                proto_bug_read_uint8(&encoder, "private");
-            this->squad.squad_expose_code =
-                proto_bug_read_uint8(&encoder, "expose_code");
-            this->selected_biome = proto_bug_read_uint8(&encoder, "biome");
-            proto_bug_read_string(&encoder, this->squad.squad_code, 16,
-                                  "squad code");
             // this->is_dev =
             //     this->squad.squad_members[this->squad.squad_pos].is_dev;
             this->afk_ticks = proto_bug_read_varuint(&encoder, "afk_ticks");

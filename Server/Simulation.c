@@ -293,6 +293,10 @@ static void spawn_mob(struct rr_simulation *this, uint32_t grid_x,
     else
         id = get_spawn_id(RR_GLOBAL_BIOME, grid);
     uint8_t rarity = get_spawn_rarity(fmaxf(grid->difficulty, grid->snail_difficulty));
+    // a Divine zone: only what would have been below Ancient can become Divine
+    if (grid->divine && rarity < rr_rarity_id_ancient &&
+        rr_frand() < RR_DIVINE_SPAWN_CHANCE)
+        rarity = rr_rarity_id_divine;
     if (!should_spawn_at(id, rarity))
         return;
     for (uint32_t n = 0; n < 10; ++n)
@@ -333,6 +337,14 @@ static void count_flower_vicinity(EntityIdx entity, void *_simulation)
         return;
     if (dev_cheat_enabled(this, entity, no_grid_influence))
         return;
+    // in a beehive or an ant hole the flower counts as standing at its entrance
+    // in the main arena: the mobs there keep spawning and do not despawn
+    while (physical->arena != 1)
+    {
+        if (!rr_simulation_has_physical(this, physical->arena))
+            return;
+        physical = rr_simulation_get_physical(this, physical->arena);
+    }
 #define FOV 3072
     uint32_t sx = rr_fclamp((physical->x - FOV) / arena->maze->grid_size, 0,
                             arena->maze->maze_dim - 1);
@@ -434,6 +446,17 @@ static void despawn_mob(EntityIdx entity, void *_simulation)
         *timer = 30 * 25;
 }
 
+// powf(base, 0) is exactly 1 and nearly every grid has nothing to raise (nobody
+// has been near it for a while, so no overload is left), which turns a libm call
+// for every grid on every tick into a compare. Kept as a function of its own
+// (not inlined) so the expressions around it keep the shape the compiler gave
+// them before: with -ffast-math a ternary written in place changes the rounding
+// of the sums and products next to it, and with it the course of the game
+static __attribute__((noinline)) float pow_or_one(float base, float x)
+{
+    return x == 0 ? 1.0f : powf(base, x);
+}
+
 static float get_max_points(struct rr_simulation *this,
                             struct rr_maze_grid *grid)
 {
@@ -443,7 +466,7 @@ static float get_max_points(struct rr_simulation *this,
     float coeff = 0.2;
 #endif
     return coeff * (0.2 + (grid->player_count) * 1.2) *
-           powf(1.1, grid->overload_factor);
+           pow_or_one(1.1, grid->overload_factor);
 }
 static int tick_grid(struct rr_simulation *this, struct rr_maze_grid *grid,
                      uint32_t grid_x, uint32_t grid_y)
@@ -470,7 +493,7 @@ static int tick_grid(struct rr_simulation *this, struct rr_maze_grid *grid,
     float player_modifier = 1 + grid->player_count * 4.0 / 3;
     float difficulty_modifier = 150 + 3 * grid->difficulty;
     float overload_modifier =
-        powf(1.2, grid->local_difficulty + grid->overload_factor);
+        pow_or_one(1.2, grid->local_difficulty + grid->overload_factor);
     float max_points = get_max_points(this, grid);
     if (grid->grid_points >= max_points)
         return 0;
@@ -497,10 +520,11 @@ static void tick_maze(struct rr_simulation *this)
 {
     struct rr_component_arena *arena = rr_simulation_get_arena(this, 1);
     for (uint32_t i = 0; i < arena->maze->maze_dim * arena->maze->maze_dim; ++i)
-        arena->maze->maze[i].local_difficulty =
-            arena->maze->maze[i].player_count = 0;
-    for (uint32_t i = 0; i < arena->maze->maze_dim * arena->maze->maze_dim; ++i)
-        arena->maze->maze[i].snail_difficulty = 0;
+    {
+        struct rr_maze_grid *grid = &arena->maze->maze[i];
+        grid->local_difficulty = grid->player_count = 0;
+        grid->snail_difficulty = 0;
+    }
 
     rr_simulation_for_each_flower(this, this, count_flower_vicinity);
     rr_simulation_for_each_mob(this, this, count_snail_vicinity);
@@ -591,6 +615,37 @@ void rr_simulation_tick(struct rr_simulation *this)
             this->deleted_last_tick + RR_BITSET_ROUND(RR_MAX_ENTITY_COUNT),
             this, __rr_simulation_pending_deletion_unset_entity);
     });
+}
+
+void rr_simulation_count_occupants(struct rr_simulation *this)
+{
+    for (uint32_t i = 0; i < this->arena_count; ++i)
+        rr_simulation_get_arena(this, this->arena_vector[i])->occupants = 0;
+    for (uint32_t i = 0; i < this->flower_count; ++i)
+    {
+        struct rr_component_physical *physical = rr_simulation_get_physical(
+            this, this->flower_vector[i]);
+        if (physical->arena != 1 && rr_simulation_has_arena(this, physical->arena))
+            ++rr_simulation_get_arena(this, physical->arena)->occupants;
+    }
+}
+
+uint8_t rr_simulation_mob_asleep(struct rr_simulation *this, EntityIdx entity)
+{
+    // RR_NO_HOLE_SLEEP=1 in the environment puts everything back to simulating
+    // holes and hives that nobody is in
+    static int disabled = -1;
+    if (disabled < 0)
+        disabled = getenv("RR_NO_HOLE_SLEEP") != NULL;
+    if (disabled)
+        return 0;
+    struct rr_component_physical *physical =
+        rr_simulation_get_physical(this, entity);
+    if (physical->arena == 1)
+        return 0;
+    struct rr_component_arena *arena =
+        rr_simulation_get_arena(this, physical->arena);
+    return arena->sleeps_when_empty && arena->occupants == 0;
 }
 
 int rr_simulation_entity_alive(struct rr_simulation *this, EntityHash hash)

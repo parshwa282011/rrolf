@@ -294,6 +294,9 @@ struct rr_ui_element *rr_ui_mob_tooltip_init(uint8_t id, uint8_t rarity)
             rr_ui_h_container_init(rr_ui_container_init(), 0, 10, NULL);
         uint64_t cap = rarity >= rr_rarity_id_exotic ? rarity - 1 : rarity;
         uint8_t min_rar = RR_PETAL_DATA[p_id].min_rarity;
+        // a Divine mob: an Ancient with this chance, instead of the usual roll
+        double const ancient =
+            rarity == rr_rarity_id_divine ? rr_divine_ancient_drop_chance(seed) : 0;
         for (uint8_t r = min_rar + 1; r <= cap + 1; ++r)
         {
 
@@ -305,6 +308,11 @@ struct rr_ui_element *rr_ui_mob_tooltip_init(uint8_t id, uint8_t rarity)
                                RR_MOB_LOOT_RARITY_COEFFICIENTS[rarity]) -
                            pow(1 - (1 - start) * seed,
                                RR_MOB_LOOT_RARITY_COEFFICIENTS[rarity]);
+            // (a Divine mob's cap is Ancient, and its usual roll never gets there)
+            if (ancient > 0 && r - 1 == rr_rarity_id_ancient)
+                chance = ancient;
+            else
+                chance *= 1 - ancient;
             if (chance * 100 < 0.001)
                 continue;
             char *d = malloc((sizeof *d) * 16);

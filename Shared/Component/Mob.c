@@ -191,6 +191,10 @@ void rr_component_mob_free(struct rr_component_mob *this,
             }
             if (drop == 0)
                 continue;
+            // a Divine mob: sometimes an Ancient (rr_divine_ancient_drop_chance)
+            if (this->rarity == rr_rarity_id_divine &&
+                rr_frand() < rr_divine_ancient_drop_chance(s2))
+                drop = rr_rarity_id_ancient + 1;
             spawn_ids[count] = RR_MOB_DATA[this->id].loot[i].id;
             spawn_rarities[count] = drop - 1;
             ++count;

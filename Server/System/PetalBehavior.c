@@ -78,8 +78,9 @@ static void uranium_damage(EntityIdx target, void *_captures)
         return;
     struct rr_component_ai *ai = rr_simulation_get_ai(simulation, target);
     struct rr_component_mob *mob = rr_simulation_get_mob(simulation, target);
-    if (mob->player_spawned == 0 && mob->id != rr_mob_id_fern &&
-        mob->id != rr_mob_id_tree && mob->id != rr_mob_id_meteor)
+    // plants, eggs, the beehive core and the like never fight at any rarity
+    if (mob->player_spawned == 0 &&
+        RR_MOB_DATA[mob->id].ai_neutral_rarity != rr_rarity_id_max)
     {
         ai->ai_type = rr_ai_type_aggro;
         if (ai->aggro_range < radius + target_physical->radius)

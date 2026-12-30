@@ -193,6 +193,7 @@ void rr_game_cache_data(struct rr_game *this)
     rr_binary_encoder_write_uint8(&encoder, this->cache.disable_leave_hotkey);
     rr_binary_encoder_write_uint8(&encoder, this->selected_biome);
     rr_binary_encoder_write_varuint(&encoder, this->dev_flag);
+    rr_binary_encoder_write_uint8(&encoder, this->cache.hide_drops_below);
     rr_local_storage_store_bytes("rrolf_account_data", encoder.start,
                                  encoder.at - encoder.start);
 }
@@ -216,4 +217,8 @@ void rr_game_cache_load(struct rr_game *this)
         rr_binary_encoder_read_uint8(&decoder) & 1;
     this->selected_biome = rr_binary_encoder_read_uint8(&decoder);
     this->dev_flag = rr_binary_encoder_read_varuint(&decoder);
+    // (not there in what an older client kept: reads as 0, show every drop)
+    this->cache.hide_drops_below = rr_binary_encoder_read_uint8(&decoder);
+    if (this->cache.hide_drops_below >= rr_rarity_id_max)
+        this->cache.hide_drops_below = 0;
 }

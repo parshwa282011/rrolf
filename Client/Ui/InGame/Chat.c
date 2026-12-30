@@ -71,8 +71,10 @@ static void chat_bar_animate(struct rr_ui_element *this, struct rr_game *game)
                 char message[64];
                 snprintf(message, sizeof message, "%s", game->chat.sending);
                 // the server answers afk checks with exactly three letters,
-                // which a filter could turn into stars
-                if (strlen(message) != 3)
+                // which a filter could turn into stars. The same goes for the
+                // name in a developer's /tp
+                if (strlen(message) != 3 &&
+                    !(game->is_dev && strncmp(message, "/tp ", 4) == 0))
                     rr_filter_censor(message);
                 proto_bug_write_string(&encoder, message, 64, "chat");
                 rr_websocket_send(&game->socket, encoder.current - encoder.start);

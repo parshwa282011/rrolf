@@ -113,6 +113,10 @@ record (`ctf`, `tdm`, `has`: wins, played, lost, win percent). No email, links o
 PIN, and per player uuid and won). It counts only if the PIN equals `MINIGAMES_PIN` of the master (empty = nothing
 counts). Played and won are the boards `mg_<mode>_played` (hidden) and `mg_<mode>_wins` (on the Parteria page).
 
+**Hiding someone from the Parteria boards:** `LB_HIDE_PARTERIA=Name1,Name2` in `master.env` (usernames, any case).
+Nothing is written to their Parteria boards (levels, PvP, kills, ancients, minigames) and the check at every start
+takes what was written before off them. Gardn's boards and the profile are not touched.
+
 The numbers are kept in the leaderboards section (`board, uuid, score, {"name"}`) so that ranking never reads the
 saves. **Parteria:** `rr_level` (level and how far to the next, as one number), `rr_pvp_kills`, `rr_pvp_best`,
 `rr_ancient_attempts`, `rr_ancients` (owned now), `rr_ancient_kills`, `rr_kills` (mobs). **Gardn:** `gardn_kills` (players killed),

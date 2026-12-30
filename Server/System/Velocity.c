@@ -199,6 +199,10 @@ static uint32_t min_of_4(float *arr)
 
 static void system_velocity(EntityIdx id, void *simulation)
 {
+    // in an ant hole or beehive nobody is in: it stays where it is
+    if (rr_simulation_has_mob(simulation, id) &&
+        rr_simulation_mob_asleep(simulation, id))
+        return;
     struct rr_component_physical *physical =
         rr_simulation_get_physical(simulation, id);
     rr_vector_scale(&physical->velocity, physical->friction);

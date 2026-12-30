@@ -40,6 +40,11 @@ struct rr_component_arena
     RR_SERVER_ONLY(uint8_t protocol_state;)
     RR_SERVER_ONLY(uint8_t first_squad_to_enter;)
     RR_SERVER_ONLY(uint8_t player_entered;)
+    // an ant hole or a beehive: while no flower is inside, what lives in it is
+    // not simulated (see rr_simulation_mob_asleep)
+    RR_SERVER_ONLY(uint8_t sleeps_when_empty;)
+    // how many flowers are in it, counted at the start of every tick
+    RR_SERVER_ONLY(uint16_t occupants;)
     RR_SERVER_ONLY(EntityIdx mob_count;)
     RR_SERVER_ONLY(uint16_t ant_egg_count;) // live eggs in an ant hole
     RR_SERVER_ONLY(struct rr_maze_declaration *maze;)

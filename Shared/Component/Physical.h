@@ -67,6 +67,12 @@ struct rr_component_physical
     RR_CLIENT_ONLY(uint8_t deletion_type : 2;)
     RR_CLIENT_ONLY(uint8_t animation_started : 1;)
     RR_SERVER_ONLY(uint8_t protocol_state;)
+    // what protocol_state was on the previous tick, and a phase that flips every
+    // tick: together they let a far away wild mob be updated every other tick
+    // without a change ever being lost (see rr_component_physical_write)
+    RR_SERVER_ONLY(uint8_t last_protocol_state;)
+    RR_SERVER_ONLY(uint8_t hold_phase;)
+    RR_SERVER_ONLY(uint8_t holds_back_far : 1;)
     EntityIdx parent_id;
     RR_SERVER_ONLY(EntityIdx arena;)
     RR_SERVER_ONLY(uint16_t colliding_with_size;)

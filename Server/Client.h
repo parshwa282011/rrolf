@@ -116,6 +116,21 @@ struct rr_server_client
     uint8_t ctf_message_ticks;
     uint32_t disconnected_ticks;
     uint32_t afk_ticks;
+    // level_from_xp walks the whole curve (a pow() for every level) and the AFK
+    // check asks it for every client on every tick: the answer is kept until the
+    // experience changes (see client_level in Server.c)
+    double level_cache_xp;
+    uint32_t level_cache;
+    uint8_t level_cache_valid;
+    // the squad dump goes to a client when it differs from the last one it got,
+    // and once in a while anyway (see server_tick)
+    uint64_t squad_dump_hash;
+    uint32_t squad_dump_size;
+    uint8_t squad_dump_age;
+    // the same for the squad part of the update (rr_server_client_broadcast_update)
+    uint64_t squad_update_hash;
+    uint32_t squad_update_size;
+    uint8_t squad_update_age;
     uint8_t joined_squad_before[RR_BITSET_ROUND(RR_SQUAD_COUNT)];
     char blocked_clients[RR_MAX_CLIENT_COUNT][37];
     uint8_t squad_pos;

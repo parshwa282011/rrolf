@@ -47,6 +47,9 @@ static void system_for_each(EntityIdx entity, void *simulation)
         return;
     if (rr_simulation_has_arena(this, entity))
         return;
+    // in an ant hole or beehive nobody is in
+    if (rr_simulation_mob_asleep(this, entity))
+        return;
 
     struct rr_component_ai *ai = rr_simulation_get_ai(this, entity);
     struct rr_component_mob *mob = rr_simulation_get_mob(this, entity);

@@ -35,6 +35,7 @@ void rr_beehive_generate_layout(struct rr_simulation *simulation,
     struct rr_maze_declaration *maze =
         &RR_BEEHIVE_MAZE_TIERS[scale->size_tier];
     rr_component_arena_spatial_hash_init_custom(arena, simulation, maze);
+    arena->sleeps_when_empty = 1;
 
     uint32_t cell_capacity = maze->maze_dim * maze->maze_dim;
     uint32_t *open_x = malloc(cell_capacity * sizeof *open_x);

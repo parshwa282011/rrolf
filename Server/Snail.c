@@ -693,12 +693,32 @@ void rr_snail_tick(struct rr_server *this)
             tick_running(this, &s->runs[i]);
 }
 
+// How many snails the dev panel may have going at once. A snail on its way keeps
+// the area around it loaded like a player does (mobs spawn there and stay), so each
+// one costs the server about as much as another player; in a session where about a
+// hundred were started the ticks of the garden server grew from 71 to 232 ms.
+// RR_SNAIL_DEV_MAX in the environment changes it
+#define RR_SNAIL_DEV_MAX_DEFAULT 5
+
 uint8_t rr_snail_dev_start(struct rr_server *this, uint8_t rarity)
 {
     struct rr_snail *s = &this->snail;
     if (RR_GLOBAL_BIOME != rr_biome_id_garden || !s->field_ready ||
         rarity >= rr_rarity_id_max)
         return 0;
+    {
+        char const *env = getenv("RR_SNAIL_DEV_MAX");
+        uint8_t max = env && *env ? atoi(env) : RR_SNAIL_DEV_MAX_DEFAULT;
+        uint8_t running = 0;
+        for (uint8_t i = 1; i < RR_SNAIL_MAX_RUNS; ++i)
+            running += s->runs[i].phase == rr_snail_phase_running;
+        if (running >= max)
+        {
+            fprintf(stderr, "<snail::dev start refused, %u already going>\n",
+                    running);
+            return 0;
+        }
+    }
     for (uint8_t i = 1; i < RR_SNAIL_MAX_RUNS; ++i)
         if (s->runs[i].phase != rr_snail_phase_running)
         {

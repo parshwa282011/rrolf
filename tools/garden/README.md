@@ -59,7 +59,18 @@ the same for every player in the game, wherever they are. It needs the ports 555
 `Server/Snail.c` reads a few settings from the environment, only for that
 test: `RR_SNAIL_FIRST_RUN_SECONDS`, `RR_SNAIL_PERIOD_SECONDS`, `RR_SNAIL_RARITY`
 (0 to 7) and `RR_SNAIL_SPEED_PERCENT`. The deployed server sets none of them. A
-dev account can also start a run from the dev panel (Snail Run).
+dev account can also start a run from the dev panel (Snail Run). Each run keeps the
+area around it loaded, so the dev panel starts at most 5 at a time (`RR_SNAIL_DEV_MAX`
+in the environment changes that), and the summon of the dev panel keeps at most 300
+mobs alive in all (`RR_DEV_SUMMON_MAX`).
 
 What is rewarded, and the chances, are `RR_SNAIL_*` in `Shared/StaticData.h` and
 `RR_SNAIL_NAZAR_CHANCE` in `StaticData.c`.
+
+## Ant holes and beehives nobody is in
+
+While no flower is inside an ant hole or a beehive, what lives in it is not simulated:
+it does not move, think, hatch or lay eggs, and nothing can reach it, and it carries on
+where it was the moment somebody comes in (the queen's eggs keep their count). Before this
+every hole kept breeding for as long as the server ran. `RR_NO_HOLE_SLEEP=1` in the
+environment of the server puts it back to simulating them all. `run-sim-test.sh` checks that a hole nobody is in stays still and wakes up when somebody comes in.

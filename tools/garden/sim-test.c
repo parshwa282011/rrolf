@@ -31,6 +31,7 @@
 #include <Server/Simulation.h>
 #include <Server/Snail.h>
 #include <Server/Waves.h>
+#include <Shared/Component/Ai.h>
 #include <Shared/Component/Arena.h>
 #include <Shared/Component/Drop.h>
 #include <Shared/Binary.h>
@@ -256,11 +257,57 @@ int main()
     }
     tick(2);
 
+    printf("a hole nobody is in is not simulated, and picks up again when somebody comes in\n");
+    {
+        EntityIdx hole = make_hole(rr_rarity_id_rare);
+        uint32_t babies = count_mobs(hole, rr_mob_id_baby_ant);
+        uint32_t eggs = count_mobs(hole, rr_mob_id_ant_egg);
+        uint32_t workers = count_mobs(hole, rr_mob_id_ant);
+        EntityIdx worker = find_mob(hole, rr_mob_id_ant);
+        struct rr_component_physical *wp = rr_simulation_get_physical(sim(), worker);
+        float wx = wp->x, wy = wp->y;
+        tick(11 * 25); // an egg takes 6 to 9 seconds
+        CHECK(rr_simulation_get_arena(sim(), hole)->occupants == 0, "nobody is counted in it");
+        CHECK(rr_simulation_mob_asleep(sim(), worker), "the ants are asleep");
+        CHECK(count_mobs(hole, rr_mob_id_baby_ant) == babies, "no egg hatched (%u -> %u)", babies, count_mobs(hole, rr_mob_id_baby_ant));
+        CHECK(count_mobs(hole, rr_mob_id_ant_egg) == eggs, "and the queen laid none (%u -> %u)", eggs, count_mobs(hole, rr_mob_id_ant_egg));
+        CHECK(count_mobs(hole, rr_mob_id_ant) == workers, "nobody came or went");
+        CHECK(wp->x == wx && wp->y == wy, "a worker did not move");
+        // somebody comes in: it all runs again
+        EntityIdx flower = rr_simulation_alloc_entity(sim());
+        struct rr_component_physical *fp = rr_simulation_add_physical(sim(), flower);
+        rr_simulation_add_flower(sim(), flower);
+        fp->arena = hole;
+        rr_component_physical_set_x(fp, rr_simulation_get_arena(sim(), hole)->respawn_zone.x);
+        rr_component_physical_set_y(fp, rr_simulation_get_arena(sim(), hole)->respawn_zone.y);
+        tick(1);
+        CHECK(rr_simulation_get_arena(sim(), hole)->occupants == 1, "the flower is counted");
+        CHECK(!rr_simulation_mob_asleep(sim(), worker), "the ants are awake");
+        tick(11 * 25);
+        CHECK(count_mobs(hole, rr_mob_id_baby_ant) > babies, "babies hatched (%u -> %u)", babies, count_mobs(hole, rr_mob_id_baby_ant));
+        // gone again: where it is stays as it is
+        fp->arena = 1;
+        tick(1);
+        CHECK(rr_simulation_mob_asleep(sim(), worker), "asleep again when the flower left");
+        uint32_t babies_now = count_mobs(hole, rr_mob_id_baby_ant);
+        tick(11 * 25);
+        CHECK(count_mobs(hole, rr_mob_id_baby_ant) == babies_now, "and nothing hatches");
+        rr_simulation_request_entity_deletion(sim(), flower);
+        remove_hole(hole);
+    }
+
     printf("eggs hatch and the queen lays new ones\n");
     {
         EntityIdx hole = make_hole(rr_rarity_id_rare);
         uint32_t cap = RR_ANT_HOLE_RARITY_SCALING[rr_rarity_id_rare].egg_count;
         uint32_t babies = count_mobs(hole, rr_mob_id_baby_ant);
+        // somebody is in the hole
+        EntityIdx flower = rr_simulation_alloc_entity(sim());
+        struct rr_component_physical *fp = rr_simulation_add_physical(sim(), flower);
+        rr_simulation_add_flower(sim(), flower);
+        fp->arena = hole;
+        rr_component_physical_set_x(fp, rr_simulation_get_arena(sim(), hole)->respawn_zone.x);
+        rr_component_physical_set_y(fp, rr_simulation_get_arena(sim(), hole)->respawn_zone.y);
         tick(11 * 25); // an egg takes 6 to 9 seconds
         uint32_t eggs_now = count_mobs(hole, rr_mob_id_ant_egg);
         CHECK(count_mobs(hole, rr_mob_id_baby_ant) > babies, "babies hatched (%u -> %u)", babies, count_mobs(hole, rr_mob_id_baby_ant));
@@ -272,6 +319,8 @@ int main()
         CHECK(rr_simulation_get_arena(sim(), hole)->ant_egg_count == count_mobs(hole, rr_mob_id_ant_egg), "the counter still matches");
 
         printf("killing the queen lets the others out and removes the hole\n");
+        rr_simulation_request_entity_deletion(sim(), flower);
+        tick(1);
         uint32_t workers = count_mobs(hole, rr_mob_id_ant);
         uint32_t kids = count_mobs(hole, rr_mob_id_baby_ant);
         uint32_t outside_before = count_mobs(1, rr_mob_id_ant) + count_mobs(1, rr_mob_id_baby_ant);
@@ -574,6 +623,9 @@ int main()
 
     printf("the dev panel can have several snails going at once\n");
     {
+        // RR_SNAIL_DEV_MAX_DEFAULT (5) is what the panel may have going; this
+        // fills every slot to see that they all work
+        setenv("RR_SNAIL_DEV_MAX", "100", 1);
         uint8_t started = 0;
         for (uint8_t i = 0; i < RR_SNAIL_MAX_RUNS + 3; ++i)
             started += rr_snail_dev_start(&server, rr_rarity_id_epic + i % 5);
@@ -614,6 +666,32 @@ int main()
         rr_simulation_request_entity_deletion(sim(), r->snail_id);
         r->phase = rr_snail_phase_idle;
         r->snail = RR_NULL_ENTITY;
+        tick(2);
+        unsetenv("RR_SNAIL_DEV_MAX");
+    }
+
+    printf("the dev panel stops at its cap of snails\n");
+    {
+        uint8_t started = 0;
+        for (uint8_t i = 0; i < 20; ++i)
+            started += rr_snail_dev_start(&server, rr_rarity_id_epic + i % 5);
+        CHECK(started == 5, "%u snails started, the cap is 5", started);
+        // a cap given in the environment is the one that counts
+        setenv("RR_SNAIL_DEV_MAX", "7", 1);
+        for (uint8_t i = 0; i < 20; ++i)
+            started += rr_snail_dev_start(&server, rr_rarity_id_epic);
+        CHECK(started == 7, "%u after the cap was raised to 7", started);
+        unsetenv("RR_SNAIL_DEV_MAX");
+        for (uint8_t i = 1; i < RR_SNAIL_MAX_RUNS; ++i)
+        {
+            struct rr_snail_run *r = &server.snail.runs[i];
+            if (r->phase != rr_snail_phase_running)
+                continue;
+            rr_simulation_get_mob(sim(), r->snail_id)->no_drop = 1;
+            rr_simulation_request_entity_deletion(sim(), r->snail_id);
+            r->phase = rr_snail_phase_idle;
+            r->snail = RR_NULL_ENTITY;
+        }
         tick(2);
     }
 
@@ -831,6 +909,97 @@ int main()
         c->nonce = 100;
         CHECK(rr_server_client_read_from_api(c, &d, size) == 0, "a message for another nonce is refused");
         memset(c, 0, sizeof *c);
+    }
+
+    printf("uranium does not make plants, eggs and the beehive core fight\n");
+    {
+        struct { uint8_t id, type; } mobs[] = {
+            {rr_mob_id_beehive_core, rr_ai_type_none}, {rr_mob_id_bush, rr_ai_type_none},
+            {rr_mob_id_fern, rr_ai_type_none}, {rr_mob_id_tree, rr_ai_type_none},
+            {rr_mob_id_ant_egg, rr_ai_type_none}, {rr_mob_id_ant, rr_ai_type_aggro}};
+        EntityIdx owner = rr_simulation_alloc_entity(sim());
+        rr_simulation_add_physical(sim(), owner)->arena = 1;
+        rr_simulation_add_relations(sim(), owner)->team = rr_simulation_team_id_players;
+        for (uint8_t i = 0; i < sizeof mobs / sizeof *mobs; ++i)
+        {
+            EntityIdx e = rr_simulation_alloc_mob(sim(), 1, 40000, 40000, mobs[i].id, rr_rarity_id_common, rr_simulation_team_id_mobs);
+            rr_component_health_set_max_health(rr_simulation_get_health(sim(), e), 1e6);
+            rr_component_health_set_health(rr_simulation_get_health(sim(), e), 1e6);
+            EntityIdx petal = rr_simulation_alloc_petal(sim(), 1, 40300, 40000, rr_petal_id_uranium, rr_rarity_id_common, owner);
+            // (an orbiting petal is not detached: that is the one that gives off the uranium)
+            uint8_t fired = 0;
+            for (uint8_t t = 0; t < 5; ++t)
+            {
+                sim()->animation_length = 0;
+                if (rr_simulation_has_petal(sim(), petal))
+                    rr_simulation_get_petal(sim(), petal)->effect_delay = 0;
+                tick(1);
+                // (the damage itself is healed back at once on a mob this big)
+                for (uint32_t a = 0; a < sim()->animation_length; ++a)
+                    fired |= sim()->animations[a].type == rr_animation_type_area_damage;
+            }
+            CHECK(fired, "the uranium of the petal went off on mob %u", mobs[i].id);
+            CHECK(rr_simulation_get_ai(sim(), e)->ai_type == mobs[i].type, "mob %u has ai type %u", mobs[i].id,
+                  rr_simulation_get_ai(sim(), e)->ai_type);
+            rr_simulation_get_mob(sim(), e)->no_drop = 1;
+            rr_simulation_request_entity_deletion(sim(), e);
+            if (rr_simulation_has_petal(sim(), petal))
+                rr_simulation_request_entity_deletion(sim(), petal);
+            tick(2);
+        }
+        rr_simulation_request_entity_deletion(sim(), owner);
+        tick(2);
+    }
+
+    printf("a player in a hole loads the main arena around it, and /tp brings players\n");
+    {
+        char const *names[3] = {"Admin", "Bobby", "Bob"};
+        EntityIdx flowers[3];
+        struct rr_component_arena *arena = rr_simulation_get_arena(sim(), 1);
+        for (uint8_t i = 0; i < 3; ++i)
+        {
+            struct rr_server_client *c = &server.clients[i];
+            memset(c, 0, sizeof *c);
+            c->server = &server;
+            c->in_use = c->verified = c->in_squad = 1;
+            c->squad = 0;
+            c->squad_pos = i;
+            c->dev_cheats.speed_percent = c->dev_cheats.fov_percent = 1;
+            struct rr_squad_member *member = &server.squads[0].members[i];
+            member->in_use = 1;
+            member->client = c;
+            strcpy(member->nickname, names[i]);
+            rr_bitset_set(server.clients_in_use, i);
+            rr_server_client_create_player_info(&server, c);
+            c->player_info->level = 1;
+            flowers[i] = rr_simulation_alloc_player(sim(), 1, c->player_info->parent_id);
+            c->player_info->flower_id = rr_simulation_get_entity_hash(sim(), flowers[i]);
+        }
+        EntityIdx hole = make_hole(rr_rarity_id_common);
+        struct rr_component_physical *hp = rr_simulation_get_physical(sim(), hole);
+        struct rr_maze_grid *grid = rr_component_arena_get_grid(arena, hp->x / arena->maze->grid_size, hp->y / arena->maze->grid_size);
+        tick(1);
+        CHECK(grid->player_count == 0, "nobody is near the hole yet");
+        struct rr_component_physical *admin = rr_simulation_get_physical(sim(), flowers[0]);
+        struct rr_component_arena *inside = rr_simulation_get_arena(sim(), hole);
+        admin->arena = hole;
+        inside->player_entered = 1;
+        rr_component_physical_set_x(admin, inside->respawn_zone.x);
+        rr_component_physical_set_y(admin, inside->respawn_zone.y);
+        rr_simulation_get_health(sim(), flowers[0])->invulnerable = 1;
+        tick(1);
+        CHECK(grid->player_count == 1, "a player in the hole counts outside it (%u)", grid->player_count);
+
+        char reply[64];
+        CHECK(!rr_server_dev_bring_player(&server, &server.clients[0], "", reply, sizeof reply), "a name is needed");
+        CHECK(!rr_server_dev_bring_player(&server, &server.clients[0], "nobody", reply, sizeof reply), "and one that is here");
+        CHECK(!rr_server_dev_bring_player(&server, &server.clients[0], "bo", reply, sizeof reply), "two match: %s", reply);
+        CHECK(rr_server_dev_bring_player(&server, &server.clients[0], "bob", reply, sizeof reply), "the whole name wins: %s", reply);
+        struct rr_component_physical *bob = rr_simulation_get_physical(sim(), flowers[2]);
+        CHECK(bob->arena == hole && bob->x == admin->x && bob->y == admin->y, "Bob is next to the admin, in the hole");
+        CHECK(rr_simulation_get_physical(sim(), flowers[1])->arena == 1, "Bobby stayed");
+        tick(1);
+        CHECK(grid->player_count == 2 && server.clients[2].player_info->arena == hole, "and he sees the hole");
     }
 
     printf("\n%d checks, %d failed\n", checks, failures);

@@ -53,19 +53,49 @@ struct entity_chooser_captures
     uint32_t potential_count;
 };
 
+// the kinds of things that can be gone for at all
+static inline uint8_t is_enemy_kind(struct rr_simulation *simulation,
+                                    EntityIdx potential)
+{
+    return !rr_simulation_has_arena(simulation, potential) &&
+           (rr_simulation_has_flower(simulation, potential) ||
+            rr_simulation_has_mob(simulation, potential) ||
+            (rr_simulation_has_petal(simulation, potential) &&
+             (rr_simulation_get_petal(simulation, potential)->id ==
+                  rr_petal_id_seed ||
+              rr_simulation_get_petal(simulation, potential)->id ==
+                  rr_petal_id_nest) &&
+             rr_simulation_get_petal(simulation, potential)->detached));
+}
+
+// Could a mob (team mobs) go for this entity? It is what is put in the target
+// list of the spatial hash (see rr_spatial_hash_query_targets) when the tick
+// starts, so it must hold for everything shg_cb_rand_enemy can accept for a mob.
+// The things that change during a tick (health, distance, a detached petal) are
+// checked by the callback itself, so a petal only has to be of the right kind
+uint8_t rr_simulation_is_mob_target_candidate(struct rr_simulation *simulation,
+                                              EntityIdx potential)
+{
+    if (rr_simulation_has_arena(simulation, potential))
+        return 0;
+    if (!(rr_simulation_has_flower(simulation, potential) ||
+          rr_simulation_has_mob(simulation, potential) ||
+          (rr_simulation_has_petal(simulation, potential) &&
+           (rr_simulation_get_petal(simulation, potential)->id ==
+                rr_petal_id_seed ||
+            rr_simulation_get_petal(simulation, potential)->id ==
+                rr_petal_id_nest))))
+        return 0;
+    return !is_same_team(
+        rr_simulation_get_relations(simulation, potential)->team,
+        rr_simulation_team_id_mobs);
+}
+
 void shg_cb_enemy(EntityIdx potential, void *_captures)
 {
     struct entity_finder_captures *captures = _captures;
     struct rr_simulation *simulation = captures->simulation;
-    uint8_t allow =
-        !rr_simulation_has_arena(simulation, potential) &&
-        (rr_simulation_has_flower(simulation, potential) ||
-         rr_simulation_has_mob(simulation, potential) ||
-         (rr_simulation_has_petal(simulation, potential) &&
-          (rr_simulation_get_petal(simulation, potential)->id == rr_petal_id_seed ||
-           rr_simulation_get_petal(simulation, potential)->id == rr_petal_id_nest) &&
-          rr_simulation_get_petal(simulation, potential)->detached));
-    if (!allow)
+    if (!is_enemy_kind(simulation, potential))
         return;
     if (rr_simulation_has_mob(simulation, potential) &&
         rr_simulation_get_mob(simulation, potential)->id == rr_mob_id_snail &&
@@ -130,15 +160,7 @@ void shg_cb_rand_enemy(EntityIdx potential, void *_captures)
 {
     struct entity_chooser_captures *captures = _captures;
     struct rr_simulation *simulation = captures->simulation;
-    uint8_t allow =
-        !rr_simulation_has_arena(simulation, potential) &&
-        (rr_simulation_has_flower(simulation, potential) ||
-         rr_simulation_has_mob(simulation, potential) ||
-         (rr_simulation_has_petal(simulation, potential) &&
-          (rr_simulation_get_petal(simulation, potential)->id == rr_petal_id_seed ||
-           rr_simulation_get_petal(simulation, potential)->id == rr_petal_id_nest) &&
-          rr_simulation_get_petal(simulation, potential)->detached));
-    if (!allow)
+    if (!is_enemy_kind(simulation, potential))
         return;
     if (rr_simulation_has_mob(simulation, potential) &&
         rr_simulation_get_mob(simulation, potential)->id == rr_mob_id_snail &&
@@ -308,8 +330,16 @@ EntityIdx rr_simulation_choose_nearby_enemy_custom_pos(
     shg_captures.potential_count = 0;
     struct rr_spatial_hash *shg =
         &rr_simulation_get_arena(simulation, physical->arena)->spatial_hash;
-    rr_spatial_hash_query(shg, x, y, min_dist, min_dist, &shg_captures,
-                          shg_cb_rand_enemy);
+    // A mob only goes for what is not on the mobs' side, and there are few of
+    // those (the flowers and their pets), so a mob asks the short list of them
+    // instead of every cell around it. It finds the same ones in the same
+    // order (a plain query would only walk past the rest)
+    if (relations->team == rr_simulation_team_id_mobs)
+        rr_spatial_hash_query_targets(shg, x, y, min_dist, min_dist,
+                                      &shg_captures, shg_cb_rand_enemy);
+    else
+        rr_spatial_hash_query(shg, x, y, min_dist, min_dist, &shg_captures,
+                              shg_cb_rand_enemy);
 
     float sum = 0;
     for (uint32_t i = 0; i < shg_captures.potential_count; ++i)

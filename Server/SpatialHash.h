@@ -32,19 +32,51 @@ struct rr_spatial_hash_cell
     EntityIdx entities[RR_SPATIAL_HASH_CELL_MAX_ENTITY_COUNT];
 };
 
+// something a mob may go for (see Server/EntityDetection.c) and the cell it is in
+struct rr_spatial_hash_target
+{
+    EntityIdx entity;
+    uint16_t cell_x;
+    uint16_t cell_y;
+};
+
 struct rr_spatial_hash
 {
     struct rr_spatial_hash_cell *cells;
     struct rr_simulation *simulation;
     uint32_t size;
+    // one bit per cell: it has entities. The cells are ~4 KB each (the main
+    // arena's are 26 MB), so reset, collide and query only look at a cell when
+    // its bit says there is something in it, which keeps them out of the
+    // memory bus when almost every cell is empty
+    uint64_t *used_bits;
+    uint32_t used_words;
+    // The few entities a mob can go for (flowers and what belongs to the
+    // players), in the order a query of the cells would find them, so a mob that
+    // looks for something to attack walks this short list instead of every cell
+    // around it. Filled by rr_spatial_hash_add_target, sorted by
+    // rr_spatial_hash_finish_targets once per tick
+    struct rr_spatial_hash_target *targets;
+    uint32_t target_count;
+    uint32_t target_cap;
 };
 
 void rr_spatial_hash_init(struct rr_spatial_hash *, struct rr_simulation *,
                           float);
+void rr_spatial_hash_free(struct rr_spatial_hash *);
 void rr_spatial_hash_insert(struct rr_spatial_hash *, EntityIdx);
+// the entity is a target as well (after rr_spatial_hash_insert of it, same tick)
+void rr_spatial_hash_add_target(struct rr_spatial_hash *, EntityIdx);
+// all targets are in: puts them in the order of a query
+void rr_spatial_hash_finish_targets(struct rr_spatial_hash *);
 void rr_spatial_hash_update(struct rr_spatial_hash *, EntityIdx);
 void rr_spatial_hash_query(struct rr_spatial_hash *, float, float, float, float,
                            void *, void (*)(EntityIdx, void *));
+// the same as rr_spatial_hash_query, but only the targets are visited (the
+// others would have been ignored by the callback anyway), in the same order
+void rr_spatial_hash_query_targets(struct rr_spatial_hash *, float, float,
+                                   float, float, void *,
+                                   void (*)(EntityIdx, void *));
 void rr_spatial_hash_find_possible_collisions(struct rr_spatial_hash *, void *,
                                               void (*)(struct rr_simulation *,
                                                        EntityIdx, EntityIdx,

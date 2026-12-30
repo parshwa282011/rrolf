@@ -183,6 +183,9 @@ static EntityIdx rr_simulation_alloc_mob_non_recursive(
                                    mob_data->health * rarity_scale->health);
     health->damage = mob_data->damage * rarity_scale->damage;
     rr_component_relations_set_team(relations, team_id);
+    // a wild mob far from a player's view is updated every other tick, see
+    // rr_component_physical_write
+    physical->holds_back_far = team_id == rr_simulation_team_id_mobs;
     ai->aggro_range = 800 * sqrtf(rarity_id + 1);
     ai->ai_type = rr_ai_type_none;
     if (rarity_id >= mob_data->ai_passive_rarity)

@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
+#include <strings.h>
 
 #include "config.h"
 #include "jobs.h"
@@ -173,6 +174,40 @@ static int apply(int board, char const *uuid, double value,
                : -1;
 }
 
+// ---- accounts kept off the Parteria boards (LB_HIDE_PARTERIA of master.env)
+
+// 1 when `username` is in the list (comma separated, any case, spaces ignored)
+static int parteria_hidden(char const *username)
+{
+    char const *list = MS_CONFIG.lb_hide_parteria;
+    if (username == NULL || username[0] == 0)
+        return 0;
+    while (*list != 0)
+    {
+        while (*list == ' ' || *list == ',')
+            ++list;
+        char const *end = list;
+        while (*end != 0 && *end != ',')
+            ++end;
+        size_t n = (size_t)(end - list);
+        while (n > 0 && list[n - 1] == ' ')
+            --n;
+        if (n > 0 && n == strlen(username) &&
+            strncasecmp(list, username, n) == 0)
+            return 1;
+        list = end;
+    }
+    return 0;
+}
+
+// takes the player off every board of Parteria (a value of 0 or less does)
+static void parteria_clear(char const *uuid)
+{
+    for (int b = 0; b < BOARD_COUNT; ++b)
+        if (strcmp(BOARDS[b].game, "gardn") != 0)
+            apply(b, uuid, 0, ms_lb_set, NULL);
+}
+
 // ---- several changes in one request
 
 void ms_lb_batch_free(struct ms_lb_batch *b)
@@ -220,6 +255,14 @@ void ms_lb_collect_parteria(struct ms_lb_batch *batch, char const *uuid,
                             double const *prev,
                             double now[MS_LB_PARTERIA_BOARDS])
 {
+    if (parteria_hidden(username))
+    {
+        // nothing is written for them; what the caller keeps is left as it was
+        if (now != NULL)
+            for (int b = 0; b < MS_LB_PARTERIA_BOARDS; ++b)
+                now[b] = prev != NULL ? prev[b] : -1;
+        return;
+    }
     double v[MS_LB_PARTERIA_BOARDS];
     ms_lb_parteria_values(rys, v);
     if ((double)pvp_best > v[2])
@@ -444,7 +487,9 @@ static void verify_run(void *arg)
             ++v->accounts;
             struct ms_db_parteria rys;
             ms_db_parteria_init(&rys);
-            if (MS_DB->parteria_get(MS_DB, a->uuid, &rys) == MS_DB_OK)
+            if (parteria_hidden(a->username))
+                parteria_clear(a->uuid); // what was written before they were hidden
+            else if (MS_DB->parteria_get(MS_DB, a->uuid, &rys) == MS_DB_OK)
             {
                 // everything a save can prove, without the counters it can not
                 if (ms_lb_push_parteria(a->uuid, a->username, &rys, 0, NULL, NULL,
@@ -897,7 +942,7 @@ int ms_lb_minigame_result(char const *mode, char const *pin, int count,
         if (!ms_uuid_valid(uuids[i]) ||
             MS_DB->account_get(MS_DB, ms_db_by_uuid, uuids[i], NULL, &a) !=
                 MS_DB_OK ||
-            a.is_dev)
+            a.is_dev || parteria_hidden(a.username))
             continue;
         char *extra = name_json(a.username);
         if (apply(MS_LB_MG_PLAYED + m, a.uuid, 1, ms_lb_add, extra) != 0)

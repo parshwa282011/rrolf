@@ -73,7 +73,7 @@ void rr_component_arena_free(struct rr_component_arena *this,
             physical->velocity.y = sinf(angle) * v;
         }
     }
-    free(this->spatial_hash.cells);
+    rr_spatial_hash_free(&this->spatial_hash);
 #endif
 }
 

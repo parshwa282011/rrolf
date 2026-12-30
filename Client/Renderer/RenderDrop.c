@@ -30,6 +30,10 @@ void rr_component_drop_render(EntityIdx entity, struct rr_game *game,
     struct rr_component_physical *physical =
         rr_simulation_get_physical(simulation, entity);
     struct rr_component_drop *drop = rr_simulation_get_drop(simulation, entity);
+    // the setting of the player: not drawn, but still there and still picked up
+    // (that is the server's, which does not know about this)
+    if (drop->rarity < game->cache.hide_drops_below)
+        return;
     if (game->cache.low_performance_mode)
     {
         uint8_t min_rarity = game->significant_rarity >= 2 ?

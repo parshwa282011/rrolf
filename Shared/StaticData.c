@@ -140,40 +140,40 @@ char const *RR_PETAL_DESCRIPTIONS[rr_petal_id_max] = {
 
 struct rr_mob_data RR_MOB_DATA[rr_mob_id_max] = {
 //   id                                     min_rarity  max_rarity              hp dmg    rad  ai_passive_rarity    ai_neutral_rarity    ai_aggro_rarity       loot
-    {rr_mob_id_triceratops,        rr_rarity_id_common, rr_rarity_id_ancient,  45, 15, 30.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_max,     {{rr_petal_id_leaf,    0.15},{rr_petal_id_fossil,    0.05}}},
-    {rr_mob_id_trex,               rr_rarity_id_common, rr_rarity_id_ancient,  40, 25, 32.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_unusual, {{rr_petal_id_stinger, 0.03},{rr_petal_id_egg,       0.05},{rr_petal_id_meat,      0.01}}},
-    {rr_mob_id_fern,               rr_rarity_id_common, rr_rarity_id_ancient,  10,  5, 24.0f, rr_rarity_id_max,    rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_leaf,     0.1},{rr_petal_id_azalea,    0.25}}},
-    {rr_mob_id_tree,               rr_rarity_id_common, rr_rarity_id_ancient, 100,  5, 64.0f, rr_rarity_id_max,    rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_leaf,     2.5},{rr_petal_id_peas,       2.5},{rr_petal_id_seed,      0.05}}},
-    {rr_mob_id_pteranodon,         rr_rarity_id_common, rr_rarity_id_ancient,  40, 15, 20.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_rare,    {{rr_petal_id_shell,   0.05},{rr_petal_id_beak,      0.15},{rr_petal_id_nest,      0.01}}},
-    {rr_mob_id_dakotaraptor,       rr_rarity_id_common, rr_rarity_id_ancient,  35, 10, 25.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_epic,    {{rr_petal_id_crest,    0.1},{rr_petal_id_feather,    0.1},{rr_petal_id_pellet,    0.05}}},
-    {rr_mob_id_pachycephalosaurus, rr_rarity_id_common, rr_rarity_id_ancient,  35, 20, 20.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_fossil,   0.1},{rr_petal_id_berry,      0.1},{rr_petal_id_web,       0.05}}},
-    {rr_mob_id_ornithomimus,       rr_rarity_id_common, rr_rarity_id_ancient,  25, 10, 20.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_max,     {{rr_petal_id_feather,  0.1},{rr_petal_id_droplet,   0.05},{rr_petal_id_pellet,     0.1}}},
-    {rr_mob_id_ankylosaurus,       rr_rarity_id_common, rr_rarity_id_ancient,  50, 10, 30.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_max,     {{rr_petal_id_club,    0.15},{rr_petal_id_gravel,    0.05},{rr_petal_id_bubble,     0.1}}},
-    {rr_mob_id_meteor,             rr_rarity_id_common, rr_rarity_id_ancient, 100, 10, 32.0f, rr_rarity_id_common, rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_magnet,   0.5},{rr_petal_id_uranium,   0.05},{rr_petal_id_fireball,   1.0},{rr_petal_id_meteor, 2.0}}},
-    {rr_mob_id_quetzalcoatlus,     rr_rarity_id_common, rr_rarity_id_ancient,  65, 20, 28.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_beak,    0.05},{rr_petal_id_fossil,     0.1},{rr_petal_id_lightning, 0.01}}},
-    {rr_mob_id_edmontosaurus,      rr_rarity_id_common, rr_rarity_id_ancient,  50, 15, 30.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_max,     {{rr_petal_id_bone,    0.01},{rr_petal_id_fossil,     0.1},{rr_petal_id_third_eye, 0.05}}},
-    {rr_mob_id_ant,                rr_rarity_id_common, rr_rarity_id_ancient,  10, 10, 20.0f, rr_rarity_id_common, rr_rarity_id_unusual, rr_rarity_id_rare,        {{rr_petal_id_pellet,   0.1},{rr_petal_id_leaf,       0.1},{rr_petal_id_mandible,  0.05}}},
-    {rr_mob_id_fighter_bee,        rr_rarity_id_common, rr_rarity_id_ancient,  28, 25, 25.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_stinger,  0.1},{rr_petal_id_crest,     0.05}}},
-    {rr_mob_id_dragonfly,          rr_rarity_id_common, rr_rarity_id_ancient,  20, 10, 25.0f, rr_rarity_id_common, rr_rarity_id_rare,    rr_rarity_id_epic,        {{rr_petal_id_pellet,   0.1},{rr_petal_id_magnet,    0.05}}},
-    {rr_mob_id_honeybee,           rr_rarity_id_common, rr_rarity_id_ancient,  12, 25, 22.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_wax,     0.05},{rr_petal_id_stinger,   0.05}}},
-    {rr_mob_id_beehive,            rr_rarity_id_common, rr_rarity_id_ancient,   0,  0, 45.0f, rr_rarity_id_common, rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_wax,     0.05},{rr_petal_id_azalea,    0.05}}},
-    {rr_mob_id_spider,             rr_rarity_id_common, rr_rarity_id_ancient,  20, 25, 25.0f, rr_rarity_id_common, rr_rarity_id_unusual, rr_rarity_id_epic,        {{rr_petal_id_web,      0.1},{rr_petal_id_third_eye, 0.01}}},
-    {rr_mob_id_house_centipede,    rr_rarity_id_common, rr_rarity_id_ancient,  25, 10, 23.0f, rr_rarity_id_common, rr_rarity_id_unusual, rr_rarity_id_epic,        {{rr_petal_id_peas,     0.1},{rr_petal_id_sand,      0.05}}},
-    {rr_mob_id_lanternfly,         rr_rarity_id_common, rr_rarity_id_ancient,  20, 10, 25.0f, rr_rarity_id_common, rr_rarity_id_rare,    rr_rarity_id_legendary,     {{rr_petal_id_mint,     0.1},{rr_petal_id_sand,      0.05}}},
-    {rr_mob_id_queen_bee,          rr_rarity_id_common, rr_rarity_id_ancient, 100, 50, 32.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_wax, 0.1},{rr_petal_id_mandible, 0.02},{rr_petal_id_bee_egg, 0.02}}},
-    {rr_mob_id_beehive_core,       rr_rarity_id_common, rr_rarity_id_ancient, 500,  0, 45.0f, rr_rarity_id_max,    rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_wax, 0.05},{rr_petal_id_azalea, 0.05},{rr_petal_id_beehive_post, 0.0005}}},
+    {rr_mob_id_triceratops,        rr_rarity_id_common, rr_rarity_id_divine,   45, 15, 30.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_max,     {{rr_petal_id_leaf,    0.15},{rr_petal_id_fossil,    0.05}}},
+    {rr_mob_id_trex,               rr_rarity_id_common, rr_rarity_id_divine,   40, 25, 32.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_unusual, {{rr_petal_id_stinger, 0.03},{rr_petal_id_egg,       0.05},{rr_petal_id_meat,      0.01}}},
+    {rr_mob_id_fern,               rr_rarity_id_common, rr_rarity_id_divine,   10,  5, 24.0f, rr_rarity_id_max,    rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_leaf,     0.1},{rr_petal_id_azalea,    0.25}}},
+    {rr_mob_id_tree,               rr_rarity_id_common, rr_rarity_id_divine,  100,  5, 64.0f, rr_rarity_id_max,    rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_leaf,     2.5},{rr_petal_id_peas,       2.5},{rr_petal_id_seed,      0.05}}},
+    {rr_mob_id_pteranodon,         rr_rarity_id_common, rr_rarity_id_divine,   40, 15, 20.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_rare,    {{rr_petal_id_shell,   0.05},{rr_petal_id_beak,      0.15},{rr_petal_id_nest,      0.01}}},
+    {rr_mob_id_dakotaraptor,       rr_rarity_id_common, rr_rarity_id_divine,   35, 10, 25.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_epic,    {{rr_petal_id_crest,    0.1},{rr_petal_id_feather,    0.1},{rr_petal_id_pellet,    0.05}}},
+    {rr_mob_id_pachycephalosaurus, rr_rarity_id_common, rr_rarity_id_divine,   35, 20, 20.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_fossil,   0.1},{rr_petal_id_berry,      0.1},{rr_petal_id_web,       0.05}}},
+    {rr_mob_id_ornithomimus,       rr_rarity_id_common, rr_rarity_id_divine,   25, 10, 20.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_max,     {{rr_petal_id_feather,  0.1},{rr_petal_id_droplet,   0.05},{rr_petal_id_pellet,     0.1}}},
+    {rr_mob_id_ankylosaurus,       rr_rarity_id_common, rr_rarity_id_divine,   50, 10, 30.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_max,     {{rr_petal_id_club,    0.15},{rr_petal_id_gravel,    0.05},{rr_petal_id_bubble,     0.1}}},
+    {rr_mob_id_meteor,             rr_rarity_id_common, rr_rarity_id_divine,  100, 10, 32.0f, rr_rarity_id_common, rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_magnet,   0.5},{rr_petal_id_uranium,   0.05},{rr_petal_id_fireball,   1.0},{rr_petal_id_meteor, 2.0}}},
+    {rr_mob_id_quetzalcoatlus,     rr_rarity_id_common, rr_rarity_id_divine,   65, 20, 28.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_beak,    0.05},{rr_petal_id_fossil,     0.1},{rr_petal_id_lightning, 0.01}}},
+    {rr_mob_id_edmontosaurus,      rr_rarity_id_common, rr_rarity_id_divine,   50, 15, 30.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_max,     {{rr_petal_id_bone,    0.01},{rr_petal_id_fossil,     0.1},{rr_petal_id_third_eye, 0.05}}},
+    {rr_mob_id_ant,                rr_rarity_id_common, rr_rarity_id_divine,   10, 10, 20.0f, rr_rarity_id_common, rr_rarity_id_unusual, rr_rarity_id_rare,        {{rr_petal_id_pellet,   0.1},{rr_petal_id_leaf,       0.1},{rr_petal_id_mandible,  0.05}}},
+    {rr_mob_id_fighter_bee,        rr_rarity_id_common, rr_rarity_id_divine,   28, 25, 25.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_stinger,  0.1},{rr_petal_id_crest,     0.05}}},
+    {rr_mob_id_dragonfly,          rr_rarity_id_common, rr_rarity_id_divine,   20, 10, 25.0f, rr_rarity_id_common, rr_rarity_id_rare,    rr_rarity_id_epic,        {{rr_petal_id_pellet,   0.1},{rr_petal_id_magnet,    0.05}}},
+    {rr_mob_id_honeybee,           rr_rarity_id_common, rr_rarity_id_divine,   12, 25, 22.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_wax,     0.05},{rr_petal_id_stinger,   0.05}}},
+    {rr_mob_id_beehive,            rr_rarity_id_common, rr_rarity_id_divine,    0,  0, 45.0f, rr_rarity_id_common, rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_wax,     0.05},{rr_petal_id_azalea,    0.05}}},
+    {rr_mob_id_spider,             rr_rarity_id_common, rr_rarity_id_divine,   20, 25, 25.0f, rr_rarity_id_common, rr_rarity_id_unusual, rr_rarity_id_epic,        {{rr_petal_id_web,      0.1},{rr_petal_id_third_eye, 0.01}}},
+    {rr_mob_id_house_centipede,    rr_rarity_id_common, rr_rarity_id_divine,   25, 10, 23.0f, rr_rarity_id_common, rr_rarity_id_unusual, rr_rarity_id_epic,        {{rr_petal_id_peas,     0.1},{rr_petal_id_sand,      0.05}}},
+    {rr_mob_id_lanternfly,         rr_rarity_id_common, rr_rarity_id_divine,   20, 10, 25.0f, rr_rarity_id_common, rr_rarity_id_rare,    rr_rarity_id_legendary,     {{rr_petal_id_mint,     0.1},{rr_petal_id_sand,      0.05}}},
+    {rr_mob_id_queen_bee,          rr_rarity_id_common, rr_rarity_id_divine,  100, 50, 32.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_wax, 0.1},{rr_petal_id_mandible, 0.02},{rr_petal_id_bee_egg, 0.02}}},
+    {rr_mob_id_beehive_core,       rr_rarity_id_common, rr_rarity_id_divine,  500,  0, 45.0f, rr_rarity_id_max,    rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_wax, 0.05},{rr_petal_id_azalea, 0.05},{rr_petal_id_beehive_post, 0.0005}}},
     // the garden update
-    {rr_mob_id_bush,               rr_rarity_id_common, rr_rarity_id_ancient,  15,  5, 30.0f, rr_rarity_id_max,    rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_leaf,    0.15},{rr_petal_id_azalea,    0.15},{rr_petal_id_berry,     0.1}}},
-    {rr_mob_id_ant_hole,           rr_rarity_id_common, rr_rarity_id_ancient,   0,  0, 45.0f, rr_rarity_id_common, rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_pellet,  0.05},{rr_petal_id_mandible,  0.05}}},
-    {rr_mob_id_queen_ant,          rr_rarity_id_common, rr_rarity_id_ancient, 120, 40, 30.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_mandible, 0.1},{rr_petal_id_pellet,     0.1},{rr_petal_id_sand,      0.03},{rr_petal_id_egg, 0.03}}},
-    {rr_mob_id_ant_egg,            rr_rarity_id_common, rr_rarity_id_ancient,   8,  0, 14.0f, rr_rarity_id_max,    rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_pellet,  0.02}}},
-    {rr_mob_id_baby_ant,           rr_rarity_id_common, rr_rarity_id_ancient,   4,  5, 12.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_pellet,  0.03}}},
+    {rr_mob_id_bush,               rr_rarity_id_common, rr_rarity_id_divine,   15,  5, 30.0f, rr_rarity_id_max,    rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_leaf,    0.15},{rr_petal_id_azalea,    0.15},{rr_petal_id_berry,     0.1}}},
+    {rr_mob_id_ant_hole,           rr_rarity_id_common, rr_rarity_id_divine,    0,  0, 45.0f, rr_rarity_id_common, rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_pellet,  0.05},{rr_petal_id_mandible,  0.05}}},
+    {rr_mob_id_queen_ant,          rr_rarity_id_common, rr_rarity_id_divine,  120, 40, 30.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_mandible, 0.1},{rr_petal_id_pellet,     0.1},{rr_petal_id_sand,      0.03},{rr_petal_id_egg, 0.03}}},
+    {rr_mob_id_ant_egg,            rr_rarity_id_common, rr_rarity_id_divine,    8,  0, 14.0f, rr_rarity_id_max,    rr_rarity_id_max,    rr_rarity_id_max,     {{rr_petal_id_pellet,  0.02}}},
+    {rr_mob_id_baby_ant,           rr_rarity_id_common, rr_rarity_id_divine,    4,  5, 12.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_common,  {{rr_petal_id_pellet,  0.03}}},
     // the snail comes from the snail run (Server/Snail.c), it never drops anything
     {rr_mob_id_snail,              rr_rarity_id_common, rr_rarity_id_ancient,  60,  0, 30.0f, rr_rarity_id_max,    rr_rarity_id_max,    rr_rarity_id_max,     {{0, 0}}},
     // the bugs of the picture: a hard one that bites
-    {rr_mob_id_beetle,             rr_rarity_id_common, rr_rarity_id_ancient,  45, 20, 34.0f, rr_rarity_id_common, rr_rarity_id_unusual, rr_rarity_id_rare,        {{rr_petal_id_shell,    0.05},{rr_petal_id_mandible,  0.05}}},
+    {rr_mob_id_beetle,             rr_rarity_id_common, rr_rarity_id_divine,   45, 20, 34.0f, rr_rarity_id_common, rr_rarity_id_unusual, rr_rarity_id_rare,        {{rr_petal_id_shell,    0.05},{rr_petal_id_mandible,  0.05}}},
     // long and thin, and it waits for what comes near
-    {rr_mob_id_mantis,             rr_rarity_id_common, rr_rarity_id_ancient,  25, 18, 32.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_unusual,     {{rr_petal_id_peas,     0.1},{rr_petal_id_mandible,   0.05}}},
+    {rr_mob_id_mantis,             rr_rarity_id_common, rr_rarity_id_divine,   25, 18, 32.0f, rr_rarity_id_common, rr_rarity_id_common, rr_rarity_id_unusual,     {{rr_petal_id_peas,     0.1},{rr_petal_id_mandible,   0.05}}},
 };
 
 char const *RR_MOB_NAMES[rr_mob_id_max] = {
@@ -241,7 +241,7 @@ double RR_GARDEN_MOB_ID_RARITY_COEFFICIENTS[rr_mob_id_max] = {
     0,    //tric
     0,    //trex
     10,   //fern
-    10,   //tree
+    5,   //tree
     0,    //pter
     0,    //dako
     0,    //pachy
@@ -260,14 +260,14 @@ double RR_GARDEN_MOB_ID_RARITY_COEFFICIENTS[rr_mob_id_max] = {
     40,   //lanternfly
     0,    //queen bee
     0,    //beehive core
-    40,   //bush
+    20,   //bush
     0,    //ant hole
     0,    //queen ant
     0,    //ant egg
     0,    //baby ant
     0,    //snail
-    20,   //beetle
-    20,   //mantis
+    30,   //beetle
+    30,   //mantis
 };
 
 struct rr_petal_rarity_scale RR_PETAL_RARITY_SCALE[rr_rarity_id_max] = {
@@ -383,6 +383,15 @@ double RR_DROP_RARITY_COEFFICIENTS[rr_rarity_id_max] = {
 double RR_MOB_LOOT_RARITY_COEFFICIENTS[rr_rarity_id_max] = {2.5, 4,  6,   15,
                                                             35,  50, 125, 150, 175};
 
+double rr_divine_ancient_drop_chance(float seed)
+{
+    // the Exotic part of an Ancient mob's roll (the last part of it, see
+    // Shared/Component/Mob.c)
+    double exotic = 1 - pow(1 - (1 - RR_DROP_RARITY_COEFFICIENTS[rr_rarity_id_exotic]) * seed,
+                            RR_MOB_LOOT_RARITY_COEFFICIENTS[rr_rarity_id_ancient]);
+    return RR_DIVINE_ANCIENT_DROP_FACTOR * exotic;
+}
+
 static void init_game_coefficients()
 {
     double sum = 1;
@@ -448,10 +457,18 @@ void rr_init_maze_grid(uint32_t size, uint8_t *template,
         for (int32_t x = 0; x < size / 2; ++x)
         {
             uint8_t this_tile = offset(0, 0);
+            // a Divine zone is an Ancient one with a flag (RR_MAZE_DIVINE_ZONE)
+            uint8_t const divine = this_tile == RR_MAZE_DIVINE_ZONE;
+            if (divine)
+                this_tile = RR_MAZE_DIVINE_ZONE_DIFFICULTY;
             maze_grid(x * 2, y * 2).difficulty = this_tile;
             maze_grid(x * 2 + 1, y * 2).difficulty = this_tile;
             maze_grid(x * 2, y * 2 + 1).difficulty = this_tile;
             maze_grid(x * 2 + 1, y * 2 + 1).difficulty = this_tile;
+            maze_grid(x * 2, y * 2).divine = divine;
+            maze_grid(x * 2 + 1, y * 2).divine = divine;
+            maze_grid(x * 2, y * 2 + 1).divine = divine;
+            maze_grid(x * 2 + 1, y * 2 + 1).divine = divine;
             this_tile = this_tile != 0;
             // top left
             uint8_t top = offset(0, -1);
@@ -678,6 +695,7 @@ uint32_t level_from_xp(double xp)
 #define X 52
 #define a 56
 #define A 60
+#define D RR_MAZE_DIVINE_ZONE
 
 #define RR_DEFINE_MAZE(name, size)                                             \
     struct rr_maze_grid RR_MAZE_##name[size][size];                            \
@@ -687,8 +705,8 @@ RR_DEFINE_MAZE(HELL_CREEK, 80) = {
 //                     11  13  15  17  19  21  23  25  27  29  31  33  35  37  39
 // 1 2 3 4 5 6 7 8 9 10  12  14  16  18  20  22  24  26  28  30  32  34  36  38
 {_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_}, // 0
-{_,A,A,A,A,A,_,_,X,X,X,X,x,x,x,x,x,x,x,x,x,x,x,M,M,M,M,M,M,M,M,M,M,M,M,M,M,x,x,_}, // 1
-{_,A,A,A,_,_,_,X,X,X,X,_,_,x,x,x,_,_,_,x,_,x,x,_,_,_,_,_,_,M,_,_,M,M,M,x,_,_,x,_}, // 2
+{_,D,D,A,A,A,_,_,X,X,X,X,x,x,x,x,x,x,x,x,x,x,x,M,M,M,M,M,M,M,M,M,M,M,M,M,M,x,x,_}, // 1
+{_,D,A,A,_,_,_,X,X,X,X,_,_,x,x,x,_,_,_,x,_,x,x,_,_,_,_,_,_,M,_,_,M,M,M,x,_,_,x,_}, // 2
 {_,A,A,a,a,_,_,X,X,X,_,_,X,X,x,_,_,x,x,x,x,x,_,_,M,M,M,M,_,M,M,_,_,_,x,x,x,_,_,_}, // 3
 {_,A,_,a,a,a,_,_,X,_,_,X,X,X,_,_,x,x,x,x,_,x,_,M,M,M,_,M,M,M,M,M,_,x,x,x,x,x,_,_}, // 4
 {_,A,_,_,a,a,a,_,_,_,X,X,X,_,_,X,x,x,_,x,x,x,_,M,M,_,_,_,_,M,M,_,_,x,x,x,x,x,_,_}, // 5
@@ -716,12 +734,12 @@ RR_DEFINE_MAZE(HELL_CREEK, 80) = {
 {_,l,_,_,l,l,_,_,_,l,_,_,l,_,l,l,_,_,e,e,_,_,_,C,C,_,C,C,C,_,u,u,_,_,_,_,_,_,U,_}, // 27
 {_,l,_,_,l,l,l,l,l,l,l,l,l,l,l,_,_,e,e,_,_,M,_,_,C,C,C,_,C,u,u,u,u,u,u,u,u,u,u,_}, // 28
 {_,l,l,_,_,_,_,_,_,l,_,E,l,l,_,_,E,e,_,_,M,M,x,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_}, // 29
-{_,_,l,l,l,l,l,l,l,l,E,E,E,_,_,E,E,_,_,M,M,_,x,x,_,_,A,A,_,_,a,a,a,a,a,a,a,a,a,_}, // 30
-{_,l,l,_,_,_,_,_,_,l,_,E,_,_,E,E,_,_,M,M,_,_,_,x,x,_,_,A,A,A,a,a,_,_,_,_,_,_,a,_}, // 31
-{_,l,_,_,l,l,l,_,_,l,_,E,E,E,E,_,_,M,M,_,_,_,_,_,x,x,_,_,A,A,A,_,_,a,a,a,a,a,a,_}, // 32
-{_,l,_,l,l,_,l,l,_,l,_,_,_,_,_,_,M,M,_,_,M,_,M,_,_,x,x,_,_,A,A,_,_,a,_,_,_,_,X,_}, // 33
-{_,l,_,l,_,_,_,l,l,l,l,l,l,_,_,m,M,_,_,M,M,M,M,M,_,_,x,x,_,_,A,A,_,a,_,A,A,_,X,_}, // 34
-{_,L,_,l,l,_,l,l,_,_,_,l,_,_,m,m,M,M,M,M,_,M,_,M,M,M,M,x,x,_,_,A,_,a,_,_,A,_,X,_}, // 35
+{_,_,l,l,l,l,l,l,l,l,E,E,E,_,_,E,E,_,_,M,M,_,x,x,_,_,D,A,_,_,a,a,a,a,a,a,a,a,a,_}, // 30
+{_,l,l,_,_,_,_,_,_,l,_,E,_,_,E,E,_,_,M,M,_,_,_,x,x,_,_,D,A,A,a,a,_,_,_,_,_,_,a,_}, // 31
+{_,l,_,_,l,l,l,_,_,l,_,E,E,E,E,_,_,M,M,_,_,_,_,_,x,x,_,_,D,A,A,_,_,a,a,a,a,a,a,_}, // 32
+{_,l,_,l,l,_,l,l,_,l,_,_,_,_,_,_,M,M,_,_,M,_,M,_,_,x,x,_,_,D,A,_,_,a,_,_,_,_,X,_}, // 33
+{_,l,_,l,_,_,_,l,l,l,l,l,l,_,_,m,M,_,_,M,M,M,M,M,_,_,x,x,_,_,D,A,_,a,_,D,A,_,X,_}, // 34
+{_,L,_,l,l,_,l,l,_,_,_,l,_,_,m,m,M,M,M,M,_,M,_,M,M,M,M,x,x,_,_,D,_,a,_,_,A,_,X,_}, // 35
 {_,L,_,_,l,l,l,_,_,m,_,_,_,m,m,_,M,M,_,M,M,M,M,M,_,M,M,_,x,x,_,_,_,a,a,a,A,_,X,_}, // 36
 {_,L,L,_,_,_,_,_,L,m,m,_,m,m,_,_,M,M,M,M,_,M,_,M,M,M,M,_,_,x,x,_,_,_,_,_,_,_,X,_}, // 37
 {_,L,L,L,L,L,L,L,L,_,m,m,m,_,_,_,M,_,_,M,M,M,M,M,_,_,M,_,_,_,x,x,x,x,X,X,X,X,X,_}, // 38
@@ -752,8 +770,8 @@ RR_DEFINE_MAZE(PVP, 80) = {
 {_,R,R,R,R,R,_,R,R,_,R,R,R,R,R,R,_,u,_,u,_,_,_,C,C,C,C,_,_,L,L,L,L,L,L,L,L,L,L,_}, // 19
 {_,R,R,R,R,R,R,R,R,R,R,R,R,R,R,R,_,u,_,_,_,C,C,C,C,C,_,_,L,L,_,_,L,L,L,L,L,L,L,_}, // 20
 {_,e,R,R,R,R,R,R,R,R,R,R,R,R,R,R,_,u,C,C,C,C,C,C,_,_,_,L,L,L,L,_,L,L,L,L,L,L,L,_}, // 21
-{_,e,e,R,R,R,R,R,R,R,R,R,R,e,e,e,_,u,_,_,_,_,_,_,_,m,_,L,L,L,L,_,_,L,L,L,L,L,L,_}, // 22
-{_,e,e,e,R,R,R,R,R,R,R,R,e,e,e,e,_,u,_,_,_,_,_,A,_,m,L,L,L,L,L,L,_,L,L,L,L,L,L,_}, // 23
+{_,e,e,R,R,R,R,R,R,R,R,R,R,e,e,e,_,u,_,_,_,_,_,D,_,m,_,L,L,L,L,_,_,L,L,L,L,L,L,_}, // 22
+{_,e,e,e,R,R,R,R,R,R,R,R,e,e,e,e,_,u,_,_,_,_,_,D,D,m,L,L,L,L,L,L,_,L,L,L,L,L,L,_}, // 23
 {_,e,e,e,e,R,R,R,R,R,R,e,e,e,e,e,_,u,_,_,u,u,_,_,_,m,_,L,L,L,L,L,_,L,L,L,L,L,L,_}, // 24
 {_,_,e,e,e,e,R,R,R,R,e,e,e,e,e,e,_,u,_,u,u,u,u,u,_,_,_,L,L,L,L,L,_,_,_,l,_,_,L,_}, // 25
 {_,_,_,e,e,e,e,e,e,e,e,e,e,e,e,e,_,u,u,u,u,u,u,u,u,u,_,L,L,L,_,_,_,l,l,l,l,_,L,_}, // 26
@@ -778,11 +796,11 @@ RR_DEFINE_MAZE(GARDEN, 80) = {
 // 1 2 3 4 5 6 7 8 9 10  12  14  16  18  20  22  24  26  28  30  32  34  36  38
 {_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_}, // 0
 {_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_}, // 1
-{_,_,a,a,X,_,x,x,x,_,m,m,L,_,_,_,_,_,_,_,_,_,_,_,_,_,_,m,m,m,m,M,M,M,x,x,A,A,_,_}, // 2
-{_,_,_,_,X,_,x,_,_,_,m,_,L,_,_,_,_,_,_,_,_,_,_,_,_,_,_,L,m,m,m,m,M,M,M,x,x,A,_,_}, // 3
-{_,_,x,X,X,_,M,M,M,M,m,_,L,_,_,_,_,_,_,_,_,_,_,_,_,_,_,L,L,_,m,m,_,M,M,_,x,x,_,_}, // 4
-{_,_,x,_,_,_,x,_,_,_,_,_,L,_,_,_,_,_,_,_,_,_,_,_,_,_,_,L,L,L,m,m,m,m,M,M,M,x,_,_}, // 5
-{_,_,x,_,X,_,x,_,A,_,L,L,l,_,_,_,_,_,_,_,_,_,_,_,_,_,_,L,L,L,L,m,m,m,m,M,M,M,_,_}, // 6
+{_,_,a,a,X,_,x,x,x,_,m,m,L,m,m,M,M,x,x,x,X,x,x,x,M,M,M,m,m,m,m,M,M,M,x,x,A,A,_,_}, // 2
+{_,_,_,_,X,_,x,_,_,_,m,_,L,_,_,_,_,_,_,_,X,_,_,_,_,_,_,L,m,m,m,m,M,M,M,x,x,A,_,_}, // 3
+{_,_,x,X,X,_,M,M,M,M,m,_,L,_,_,_,_,_,_,D,D,D,_,_,_,_,_,L,L,_,m,m,_,M,M,_,x,x,_,_}, // 4
+{_,_,x,_,_,_,x,_,_,_,_,_,L,_,_,_,_,_,_,D,D,D,_,_,_,_,_,L,L,L,m,m,m,m,M,M,M,x,_,_}, // 5
+{_,_,x,_,X,_,x,_,A,_,L,L,l,_,_,_,_,_,_,D,D,D,_,_,_,_,_,L,L,L,L,m,m,m,m,M,M,M,_,_}, // 6
 {_,_,x,_,X,_,x,_,A,_,L,_,l,_,_,_,_,_,_,_,_,_,_,_,_,_,_,l,L,_,L,L,_,m,m,_,M,M,_,_}, // 7
 {_,_,M,_,X,X,x,_,A,_,L,_,l,_,_,_,_,_,_,_,_,_,_,_,_,_,_,l,l,L,L,L,L,m,m,m,m,M,_,_}, // 8
 {_,_,M,_,X,_,_,_,A,_,m,_,l,_,_,_,_,_,_,_,_,_,_,_,_,_,_,l,l,l,L,L,L,L,m,m,m,m,_,_}, // 9
@@ -831,7 +849,7 @@ RR_DEFINE_MAZE(BURROW, 4) = {{1, 1}, {0, 1}};
 // as the pvp map
 RR_DEFINE_MAZE(BURROW_SMALL, 24) = {
     {0,0,0,0,0,0,0,0,0,0,0,0},
-    {0,0,1,1,1,1,1,1,1,1,0,0},
+    {0,1,1,1,1,1,1,1,1,1,0,0},
     {0,1,1,1,0,1,1,0,0,1,1,0},
     {0,0,1,0,0,1,1,1,0,0,0,0},
     {0,0,0,0,1,1,1,1,1,1,0,0},
@@ -845,7 +863,7 @@ RR_DEFINE_MAZE(BURROW_SMALL, 24) = {
 };
 RR_DEFINE_MAZE(BURROW_MEDIUM, 32) = {
     {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
-    {0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,0},
+    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0},
     {0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0},
     {0,1,1,1,1,1,1,1,0,0,1,0,0,1,0,0},
     {0,0,1,1,1,1,1,0,0,1,1,1,0,0,0,0},
@@ -863,7 +881,7 @@ RR_DEFINE_MAZE(BURROW_MEDIUM, 32) = {
 };
 RR_DEFINE_MAZE(BURROW_LARGE, 40) = {
     {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
-    {0,0,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,0,0},
+    {0,1,1,1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,0,0},
     {0,1,1,1,1,1,1,1,0,1,1,1,0,0,1,1,1,1,1,0},
     {0,0,1,1,1,1,1,0,0,1,1,1,1,0,0,1,1,1,1,0},
     {0,0,0,1,1,0,0,0,1,1,1,1,1,1,1,1,1,1,0,0},
@@ -885,7 +903,7 @@ RR_DEFINE_MAZE(BURROW_LARGE, 40) = {
 };
 RR_DEFINE_MAZE(BURROW_HUGE, 48) = {
     {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
-    {0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0},
+    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0},
     {0,1,1,1,1,1,1,1,1,0,0,1,1,0,0,1,1,1,1,1,1,1,1,0},
     {0,1,1,1,1,1,1,1,1,0,1,1,1,1,0,0,1,1,1,1,1,1,1,0},
     {0,1,1,1,1,1,1,1,0,0,1,1,1,1,1,0,0,1,1,1,1,1,1,0},
@@ -943,16 +961,16 @@ struct rr_maze_declaration RR_MAZES[rr_biome_id_max] = {
         {33,  2, 3, 2, 34,  3, 100}, // 5 compost heap, north
         { 2,  2, 2, 1,  3,  2, 120}, // 6 hedge maze, deepest corner
     }},
-    {MAZE_ENTRY(BURROW, 512), 0},
+    {MAZE_ENTRY(BURROW, 256), 0},
     {MAZE_ENTRY(CTF, 256), 0},
-    {MAZE_ENTRY(BURROW, 512), 0}, // ant hole, the real maze is picked per hole
+    {MAZE_ENTRY(BURROW, 256), 0}, // ant hole, the real maze is picked per hole
 };
 
 struct rr_maze_declaration RR_BEEHIVE_MAZE_TIERS[RR_BEEHIVE_MAZE_TIER_COUNT] = {
-    {MAZE_ENTRY(BURROW_SMALL, 512), 0},
-    {MAZE_ENTRY(BURROW_MEDIUM, 512), 0},
-    {MAZE_ENTRY(BURROW_LARGE, 512), 0},
-    {MAZE_ENTRY(BURROW_HUGE, 512), 0},
+    {MAZE_ENTRY(BURROW_SMALL, 256), 0},
+    {MAZE_ENTRY(BURROW_MEDIUM, 256), 0},
+    {MAZE_ENTRY(BURROW_LARGE, 256), 0},
+    {MAZE_ENTRY(BURROW_HUGE, 256), 0},
 };
 
 struct rr_biome_server RR_BIOME_SERVERS[rr_biome_id_max] = {
@@ -983,6 +1001,7 @@ uint8_t RR_GLOBAL_BIOME = rr_biome_id_hell_creek;
 #undef X
 #undef a
 #undef A
+#undef D
 
 float rr_mob_radius(uint8_t mob_id, uint8_t rarity)
 {

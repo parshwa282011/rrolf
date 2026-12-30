@@ -278,6 +278,9 @@ struct rr_game_cache
     uint8_t hold_defense;
     uint8_t show_loot;
     uint8_t disable_leave_hotkey;
+    // drops of a rarity below this one are not drawn (0: all are). They are still
+    // there: they can be picked up as ever, only this client does not show them
+    uint8_t hide_drops_below;
     char nickname[128];
 };
 

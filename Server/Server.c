@@ -22,6 +22,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
@@ -48,6 +49,35 @@
 volatile int RR_SERVER_STOP_REQUESTED = 0;
 uint8_t lws_message_data[MESSAGE_BUFFER_SIZE];
 uint8_t *outgoing_message = lws_message_data + LWS_PRE;
+
+// A 64-bit hash of a message, to tell that it is the same one as last time (a
+// change of a single byte always gives another hash)
+static uint64_t hash_message(uint8_t const *data, size_t size)
+{
+    uint64_t h = 0x9e3779b97f4a7c15ull ^ size;
+    while (size >= 8)
+    {
+        uint64_t word;
+        memcpy(&word, data, 8);
+        h = (h ^ word) * 0xff51afd7ed558ccdull;
+        h ^= h >> 32;
+        data += 8;
+        size -= 8;
+    }
+    uint64_t word = 0;
+    memcpy(&word, data, size);
+    h = (h ^ word) * 0xff51afd7ed558ccdull;
+    h ^= h >> 32;
+    return h;
+}
+
+// The squad dump (every squad, its members and their loadouts) and the squad part
+// of the update (the members of the client's own squad) are the same one tick
+// after tick, and together they were over half of what a client was sent. So each
+// goes when it changed, and again after this many ticks even when not, so a
+// client always gets it back soon if it ever lost or dropped it
+#define RR_SQUAD_DUMP_REFRESH_TICKS 25
+
 
 struct connected_captures
 {
@@ -226,23 +256,29 @@ void rr_server_client_broadcast_update(struct rr_server_client *this)
     proto_bug_init(&encoder, outgoing_message);
     proto_bug_write_uint8(&encoder, rr_clientbound_update, "header");
 
+    // the part about the squad (members, loadouts, ...) is written on the side: it
+    // goes with the update only when it is not the same as the one the client
+    // has (the client keeps the last one, see rr_clientbound_update there)
+    uint8_t part_data[8192];
+    struct proto_bug part;
+    proto_bug_init(&part, part_data);
     struct rr_squad *squad = rr_client_get_squad(server, this);
     int8_t kick_vote_pos =
         rr_squad_get_client_slot(server, this)->kick_vote_pos;
     if (kick_vote_pos == -1 && this->ticks_to_next_kick_vote > 0)
         kick_vote_pos = -2;
-    proto_bug_write_uint8(&encoder, kick_vote_pos, "kick vote");
+    proto_bug_write_uint8(&part, kick_vote_pos, "kick vote");
     for (uint32_t i = 0; i < RR_SQUAD_MEMBER_COUNT; ++i)
     {
         if (squad->members[i].in_use == 0)
         {
-            proto_bug_write_uint8(&encoder, 0, "bitbit");
+            proto_bug_write_uint8(&part, 0, "bitbit");
             continue;
         }
         struct rr_squad_member *member = &squad->members[i];
-        proto_bug_write_uint8(&encoder, 1, "bitbit");
-        proto_bug_write_uint8(&encoder, member->playing, "ready");
-        proto_bug_write_uint8(&encoder, member->client->disconnected,
+        proto_bug_write_uint8(&part, 1, "bitbit");
+        proto_bug_write_uint8(&part, member->playing, "ready");
+        proto_bug_write_uint8(&part, member->client->disconnected,
                               "disconnected");
         uint8_t blocked = 0;
         for (uint8_t j = 0; j < RR_MAX_CLIENT_COUNT; ++j)
@@ -252,30 +288,46 @@ void rr_server_client_broadcast_update(struct rr_server_client *this)
                 blocked = 1;
                 break;
             }
-        proto_bug_write_uint8(&encoder, blocked, "blocked");
-        proto_bug_write_uint8(&encoder, member->is_dev, "is_dev");
-        proto_bug_write_uint8(&encoder, member->kick_vote_count, "kick votes");
-        proto_bug_write_varuint(&encoder, member->level, "level");
-        proto_bug_write_string(&encoder, member->nickname, 16, "nickname");
-        proto_bug_write_string(&encoder, member->role, 16, "role");
-        proto_bug_write_string(&encoder, member->client->rivet_account.uuid, 37, "uuid");
-        proto_bug_write_string(&encoder, member->client->rivet_account.id, 20, "discord");
+        proto_bug_write_uint8(&part, blocked, "blocked");
+        proto_bug_write_uint8(&part, member->is_dev, "is_dev");
+        proto_bug_write_uint8(&part, member->kick_vote_count, "kick votes");
+        proto_bug_write_varuint(&part, member->level, "level");
+        proto_bug_write_string(&part, member->nickname, 16, "nickname");
+        proto_bug_write_string(&part, member->role, 16, "role");
+        proto_bug_write_string(&part, member->client->rivet_account.uuid, 37, "uuid");
+        proto_bug_write_string(&part, member->client->rivet_account.id, 20, "discord");
         for (uint8_t j = 0; j < RR_MAX_SLOT_COUNT * 2; ++j)
         {
-            proto_bug_write_uint8(&encoder, member->loadout[j].id, "id");
-            proto_bug_write_uint8(&encoder, member->loadout[j].rarity, "rar");
+            proto_bug_write_uint8(&part, member->loadout[j].id, "id");
+            proto_bug_write_uint8(&part, member->loadout[j].rarity, "rar");
         }
     }
-    proto_bug_write_uint8(&encoder, this->squad, "sqidx");
-    proto_bug_write_uint8(&encoder, squad->owner, "sqown");
-    proto_bug_write_uint8(&encoder, this->squad_pos, "sqpos");
-    proto_bug_write_uint8(&encoder, squad->private, "private");
-    proto_bug_write_uint8(&encoder, squad->expose_code, "expose_code");
-    proto_bug_write_uint8(&encoder, RR_GLOBAL_BIOME, "biome");
+    proto_bug_write_uint8(&part, this->squad, "sqidx");
+    proto_bug_write_uint8(&part, squad->owner, "sqown");
+    proto_bug_write_uint8(&part, this->squad_pos, "sqpos");
+    proto_bug_write_uint8(&part, squad->private, "private");
+    proto_bug_write_uint8(&part, squad->expose_code, "expose_code");
+    proto_bug_write_uint8(&part, RR_GLOBAL_BIOME, "biome");
     char joined_code[16];
     sprintf(joined_code, "%s-%s", RR_BIOME_SERVERS[RR_GLOBAL_BIOME].squad_prefix,
             squad->squad_code);
-    proto_bug_write_string(&encoder, joined_code, 16, "squad code");
+    proto_bug_write_string(&part, joined_code, 16, "squad code");
+    {
+        uint64_t part_size = part.current - part.start;
+        uint64_t part_hash = hash_message(part.start, part_size);
+        uint8_t changed = part_hash != this->squad_update_hash ||
+                          part_size != this->squad_update_size ||
+                          ++this->squad_update_age >= RR_SQUAD_DUMP_REFRESH_TICKS;
+        proto_bug_write_uint8(&encoder, changed, "squad part changed");
+        if (changed)
+        {
+            this->squad_update_hash = part_hash;
+            this->squad_update_size = part_size;
+            this->squad_update_age = 0;
+            memcpy(encoder.current, part.start, part_size);
+            encoder.current += part_size;
+        }
+    }
     proto_bug_write_varuint(&encoder, this->afk_ticks, "afk_ticks");
     if (this->afk_ticks > RR_AFK_WARNING)
         proto_bug_write_string(&encoder, this->afk_challenge, 7,
@@ -312,6 +364,111 @@ void rr_server_client_broadcast_animation_update(struct rr_server_client *this)
     proto_bug_write_uint8(&encoder, 0, "continue");
     rr_server_client_write_message(this, encoder.start,
                                    encoder.current - encoder.start);
+}
+
+// a chat line only this client sees
+static void write_private_chat(struct rr_server_client *client,
+                               char const *message)
+{
+    char name[64] = "Server";
+    char text[64] = {0};
+    snprintf(text, sizeof text, "%s", message);
+    struct proto_bug encoder;
+    proto_bug_init(&encoder, outgoing_message);
+    proto_bug_write_uint8(&encoder, rr_clientbound_animation_update, "header");
+    proto_bug_write_uint8(&encoder, 1, "continue");
+    proto_bug_write_uint8(&encoder, rr_animation_type_chat, "ani type");
+    proto_bug_write_string(&encoder, name, 64, "name");
+    proto_bug_write_string(&encoder, text, 64, "chat");
+    proto_bug_write_uint8(&encoder, 0, "continue");
+    rr_server_client_write_message(client, encoder.start,
+                                   encoder.current - encoder.start);
+}
+
+// the flower of a client if it is in the game and not dead
+static EntityIdx living_flower(struct rr_server *this,
+                               struct rr_server_client *client)
+{
+    if (client->player_info == NULL ||
+        client->player_info->flower_id == RR_NULL_ENTITY ||
+        !rr_simulation_entity_alive(&this->simulation,
+                                    client->player_info->flower_id) ||
+        is_dead_flower(&this->simulation, client->player_info->flower_id))
+        return RR_NULL_ENTITY;
+    return client->player_info->flower_id;
+}
+
+uint8_t rr_server_dev_bring_player(struct rr_server *this,
+                                   struct rr_server_client *client,
+                                   char const *name, char *reply,
+                                   size_t reply_size)
+{
+    size_t length = strlen(name);
+    if (length == 0)
+    {
+        snprintf(reply, reply_size, "Usage: /tp <player name>");
+        return 0;
+    }
+    EntityIdx to = living_flower(this, client);
+    if (to == RR_NULL_ENTITY)
+    {
+        snprintf(reply, reply_size, "You have to be alive to use /tp");
+        return 0;
+    }
+    // a whole name wins over the start of one
+    struct rr_server_client *found = NULL;
+    uint8_t found_exact = 0;
+    uint32_t matches = 0;
+    for (uint32_t i = 0; i < RR_MAX_CLIENT_COUNT; ++i)
+    {
+        struct rr_server_client *other = &this->clients[i];
+        if (other == client || !rr_bitset_get(this->clients_in_use, i) ||
+            !other->verified || other->disconnected || !other->in_squad)
+            continue;
+        char const *nickname = rr_squad_get_client_slot(this, other)->nickname;
+        char const *account = other->rivet_account.name;
+        uint8_t exact = strcasecmp(nickname, name) == 0 ||
+                        strcasecmp(account, name) == 0;
+        if (!exact && strncasecmp(nickname, name, length) != 0 &&
+            strncasecmp(account, name, length) != 0)
+            continue;
+        if (exact < found_exact)
+            continue;
+        if (exact > found_exact)
+            matches = 0;
+        found = other;
+        found_exact = exact;
+        ++matches;
+    }
+    if (matches == 0)
+    {
+        snprintf(reply, reply_size, "No player called %s", name);
+        return 0;
+    }
+    if (matches > 1)
+    {
+        snprintf(reply, reply_size, "%u players match %s", matches, name);
+        return 0;
+    }
+    char const *nickname = rr_squad_get_client_slot(this, found)->nickname;
+    EntityIdx from = living_flower(this, found);
+    if (from == RR_NULL_ENTITY)
+    {
+        snprintf(reply, reply_size, "%s is not alive", nickname);
+        return 0;
+    }
+    struct rr_component_physical *target =
+        rr_simulation_get_physical(&this->simulation, to);
+    struct rr_component_physical *physical =
+        rr_simulation_get_physical(&this->simulation, from);
+    // the arena too: one of the two may be in a beehive or an ant hole
+    physical->arena = target->arena;
+    rr_component_physical_set_x(physical, target->x);
+    rr_component_physical_set_y(physical, target->y);
+    rr_vector_set(&physical->velocity, 0, 0);
+    rr_vector_set(&physical->collision_velocity, 0, 0);
+    snprintf(reply, reply_size, "Brought %s to you", nickname);
+    return 1;
 }
 
 static void delete_entity_function(EntityIdx entity, void *_captures)
@@ -356,11 +513,37 @@ static void rr_simulation_tick_entity_resetter_function(EntityIdx entity,
                                                         void *captures)
 {
     struct rr_simulation *this = captures;
+    if (rr_simulation_has_physical(this, entity))
+    {
+        // for rr_component_physical_write, which can hold a far away wild mob's
+        // movement back for a tick
+        struct rr_component_physical *physical =
+            rr_simulation_get_physical(this, entity);
+        physical->last_protocol_state = physical->protocol_state;
+        physical->hold_phase ^= 1;
+    }
 #define XX(COMPONENT, ID)                                                      \
     if (rr_simulation_has_##COMPONENT(this, entity))                           \
         rr_simulation_get_##COMPONENT(this, entity)->protocol_state = 0;
     RR_FOR_EACH_COMPONENT
 #undef XX
+}
+
+// How many mobs the summon of the developer menu may have alive at the same time
+// (all summons together). 255 at a time, again and again, can fill the world
+// until the server stops keeping up; RR_DEV_SUMMON_MAX in the environment changes it
+#define RR_DEV_SUMMON_MAX_DEFAULT 300
+
+static uint32_t dev_summon_room(struct rr_simulation *simulation)
+{
+    char const *env = getenv("RR_DEV_SUMMON_MAX");
+    uint32_t max = env && *env ? (uint32_t)atoi(env) : RR_DEV_SUMMON_MAX_DEFAULT;
+    uint32_t alive = 0;
+    for (EntityIdx e = 1; e < RR_MAX_ENTITY_COUNT; ++e)
+        if (rr_simulation_has_mob(simulation, e) &&
+            rr_simulation_get_mob(simulation, e)->dev_summoned)
+            ++alive;
+    return alive >= max ? 0 : max - alive;
 }
 
 static void rr_simulation_dev_cheat_kill_mob(EntityIdx entity, void *_captures)
@@ -1138,6 +1321,22 @@ static int handle_lws_event(struct rr_server *this, struct lws *ws,
                     break;
                 }
             }
+            // developer command, not shown to anybody else
+            if (client->dev && strncmp(animation->message, "/tp", 3) == 0 &&
+                (animation->message[3] == 0 || animation->message[3] == ' '))
+            {
+                char target_name[64];
+                char reply[64];
+                strcpy(target_name, animation->message + 3);
+                --this->simulation.animation_length;
+                rr_server_dev_bring_player(this, client,
+                                           rr_trim_string(target_name), reply,
+                                           sizeof reply);
+                printf("[dev] /tp by %s: %s\n", client->rivet_account.uuid,
+                       reply);
+                write_private_chat(client, reply);
+                break;
+            }
             if (!rr_validate_user_string(animation->message) ||
                 level_from_xp(client->experience) < 3)
             {
@@ -1352,6 +1551,13 @@ static int handle_lws_event(struct rr_server *this, struct lws *ws,
 
                 struct rr_component_arena *arena =
                     rr_simulation_get_arena(&this->simulation, client->player_info->arena);
+                uint32_t room = dev_summon_room(&this->simulation);
+                if (count > room)
+                {
+                    printf("[dev] summon of %u cut to %u (the summons alive are capped)\n",
+                           count, room);
+                    count = room;
+                }
                 for (uint8_t i = 0; i < count; ++i)
                     for (uint8_t j = 0; j < 255; ++j)
                     {
@@ -1374,6 +1580,7 @@ static int handle_lws_event(struct rr_server *this, struct lws *ws,
                             pos.x, pos.y, id, rarity, rr_simulation_team_id_mobs);
                         struct rr_component_mob *mob =
                             rr_simulation_get_mob(&this->simulation, e);
+                        mob->dev_summoned = 1;
                         //mob->no_drop = no_drop;
                         // the Boss switch of the developer menu
                         if (boss && rr_mob_can_be_boss(id))
@@ -2018,6 +2225,22 @@ static void send_squad_directory(struct rr_server *this)
         struct rr_squad *squad = &this->squads[s];
         if (squad->member_count == 0)
             continue;
+        // a dev playing invisible is left out: not counted, never the leader
+        // shown, and a squad with nobody else in it is not listed at all
+        uint8_t visible = 0;
+        int8_t shown_leader = -1;
+        for (uint8_t m = 0; m < RR_SQUAD_MEMBER_COUNT; ++m)
+        {
+            struct rr_squad_member *member = &squad->members[m];
+            if (!member->in_use || member->client == NULL ||
+                member->client->dev_cheats.invisible)
+                continue;
+            ++visible;
+            if (shown_leader == -1 || m == squad->owner)
+                shown_leader = m;
+        }
+        if (visible == 0)
+            continue;
         // the same rule as the squad list: a squad that hides its code stays
         // hidden
         char code[16];
@@ -2028,12 +2251,10 @@ static void send_squad_directory(struct rr_server *this)
         else
             snprintf(code, sizeof code, "(private)");
         char leader[17] = "";
-        if (squad->owner < RR_SQUAD_MEMBER_COUNT &&
-            squad->members[squad->owner].in_use)
-            snprintf(leader, sizeof leader, "%s",
-                     squad->members[squad->owner].nickname);
+        snprintf(leader, sizeof leader, "%s",
+                 squad->members[shown_leader].nickname);
         rr_binary_encoder_write_nt_string(&report, code);
-        rr_binary_encoder_write_uint8(&report, squad->member_count);
+        rr_binary_encoder_write_uint8(&report, visible);
         rr_binary_encoder_write_uint8(&report, squad->private);
         rr_binary_encoder_write_nt_string(&report, leader);
         ++count;
@@ -2066,6 +2287,21 @@ static void send_squad_directory(struct rr_server *this)
         rr_server_client_write_message(client, encoder.start,
                                        encoder.current - encoder.start);
     }
+}
+
+// the level of a client. level_from_xp goes up the whole curve with a pow() for
+// every level, and the AFK check wants it for every client on every tick, so it
+// is kept for as long as the experience stays the same
+static uint32_t client_level(struct rr_server_client *client)
+{
+    if (!client->level_cache_valid ||
+        client->level_cache_xp != client->experience)
+    {
+        client->level_cache = level_from_xp(client->experience);
+        client->level_cache_xp = client->experience;
+        client->level_cache_valid = 1;
+    }
+    return client->level_cache;
 }
 
 static void server_tick(struct rr_server *this)
@@ -2154,7 +2390,7 @@ static void server_tick(struct rr_server *this)
                 continue;
             }
             if (!client->dev && client->player_info != NULL &&
-                level_from_xp(client->experience) >= 3)
+                client_level(client) >= 3)
             {
                 if (++client->afk_ticks > RR_AFK_TIMEOUT)
                 {
@@ -2222,6 +2458,9 @@ static void server_tick(struct rr_server *this)
             }
             if (client->in_squad)
                 rr_server_client_broadcast_update(client);
+            else
+                // whatever squad it joins next, the update tells it about it
+                client->squad_update_size = 0;
             rr_server_client_broadcast_animation_update(client);
             // if (!client->dev)
             //     continue;
@@ -2302,8 +2541,20 @@ static void server_tick(struct rr_server *this)
                     strcpy(joined_code, "(private)");
                 proto_bug_write_string(&encoder, joined_code, 16, "squad code");
             }
-            rr_server_client_write_message(client, encoder.start,
-                                           encoder.current - encoder.start);
+            {
+                uint64_t dump_size = encoder.current - encoder.start;
+                uint64_t dump_hash = hash_message(encoder.start, dump_size);
+                if (dump_hash != client->squad_dump_hash ||
+                    dump_size != client->squad_dump_size ||
+                    ++client->squad_dump_age >= RR_SQUAD_DUMP_REFRESH_TICKS)
+                {
+                    client->squad_dump_hash = dump_hash;
+                    client->squad_dump_size = dump_size;
+                    client->squad_dump_age = 0;
+                    rr_server_client_write_message(client, encoder.start,
+                                                   dump_size);
+                }
+            }
 #ifdef PVP
             struct proto_bug lb_encoder;
             proto_bug_init(&lb_encoder, outgoing_message);
@@ -2451,6 +2702,10 @@ void rr_server_run(struct rr_server *this)
         lws_service(this->api_client_context, -1);
         server_tick(this);
         this->simulation.animation_length = 0;
+        // What the tick queued is written now. Without this it would only leave
+        // at the start of the next turn, a whole tick (40 ms) later, for every
+        // update of every player
+        lws_service(this->server, -1);
         gettimeofday(&end, NULL);
 
         uint64_t elapsed_time = (end.tv_sec - start.tv_sec) * 1000000 +

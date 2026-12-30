@@ -162,14 +162,24 @@ enum rr_rarity_id
     rr_rarity_id_mythic,
     rr_rarity_id_exotic,
     rr_rarity_id_ancient,
-    // secret: crafted from Ancient, spawned by hand (dev panel), never by the game itself and
-    // never shown in the mob gallery
+    // crafted from Ancient; mobs of it only spawn in the Divine zones of the maps (D in the
+    // templates, see RR_MAZE_DIVINE_ZONE) and the dev panel
     rr_rarity_id_divine,
     rr_rarity_id_max
 };
 
-// the rarities the mob gallery shows: every one but Divine
-#define RR_GALLERY_RARITY_COUNT rr_rarity_id_divine
+// the rarities the mob gallery shows: all of them
+#define RR_GALLERY_RARITY_COUNT rr_rarity_id_max
+
+// A Divine zone, D in the map templates. It is an Ancient zone (A) in everything: the
+// same color on the map and the minimap, the same spawn rate and the same chances
+// for every rarity, Ancient included. On top of that a spawn that would have been
+// below Ancient becomes Divine with RR_DIVINE_SPAWN_CHANCE (so the chance of an
+// Ancient stays what it is in an A zone). The template value is only a marker:
+// rr_init_maze_grid turns it into the difficulty of A and sets `divine`.
+#define RR_MAZE_DIVINE_ZONE 61
+#define RR_MAZE_DIVINE_ZONE_DIFFICULTY 60 // A
+#define RR_DIVINE_SPAWN_CHANCE 0.001     // 1 in 10,000 spawns
 
 enum rr_petal_id
 {
@@ -407,6 +417,11 @@ float rr_mob_radius(uint8_t mob_id, uint8_t rarity);
 extern struct rr_petal_rarity_scale RR_PETAL_RARITY_SCALE[rr_rarity_id_max];
 extern double RR_MOB_LOOT_RARITY_COEFFICIENTS[rr_rarity_id_max];
 extern double RR_DROP_RARITY_COEFFICIENTS[rr_rarity_id_max];
+// A Divine mob can drop an Ancient petal: of a loot entry with drop seed `seed`,
+// RR_DIVINE_ANCIENT_DROP_FACTOR times the chance an Ancient mob has of an Exotic one.
+// It is rolled after the usual roll, and wins over it
+#define RR_DIVINE_ANCIENT_DROP_FACTOR 0.8
+double rr_divine_ancient_drop_chance(float seed);
 extern double RR_MOB_WAVE_RARITY_COEFFICIENTS[rr_rarity_id_max + 1];
 
 extern uint32_t RR_MOB_DIFFICULTY_COEFFICIENTS[rr_mob_id_max];
@@ -432,6 +447,7 @@ struct rr_maze_grid
     float snail_difficulty; // see RR_SNAIL_HUNT_DIFFICULTY, 0 with no snail near
 #endif
     uint8_t value;
+    uint8_t divine; // a Divine zone (D), see RR_MAZE_DIVINE_ZONE
     float difficulty;
 };
 
